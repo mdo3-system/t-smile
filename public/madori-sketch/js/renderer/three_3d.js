@@ -455,8 +455,11 @@
                 fitForCut === 'genkan_slide' ||
                 (typeof window.isOpeningAtEntranceWall === 'function' && window.isOpeningAtEntranceWall(curFlForCut, op.x, op.y, op.orient, op))
             );
-            const sillM = isGenkanCut ? 0 : ((op.sillMm || 0) / 1000);
-            const hM = isGenkanCut ? Math.max(2.15, (op.heightMm || 2200) / 1000) : ((op.heightMm || 2000) / 1000);
+            const isKatabikiCut = (fitForCut === 'katabiki' || fitForCut === 'hikido' || fitForCut === 'genkan_slide');
+            const sillM = (isGenkanCut || isKatabikiCut) ? 0 : ((op.sillMm || 0) / 1000);
+            const hM = isGenkanCut
+                ? Math.max(2.15, (op.heightMm || 2200) / 1000)
+                : (isKatabikiCut ? Math.max(2.0, (op.heightMm || 2000) / 1000) : ((op.heightMm || 2000) / 1000));
             // 窓・建具ともに床仕上げ天端（refFloorTopY + sillM）から高さ hM を正確にくり抜く
             const cutBottomY = refFloorTopY + sillM;
             const cutTopY = refFloorTopY + sillM + hM;
@@ -1061,6 +1064,14 @@
                 matWhiteWall,    // +Z (前面)
                 matWhiteWall     // -Z (背面)
             ];
+            const matWallBoxCantilever = [
+                matWhiteWall,    // +X
+                matWhiteWall,    // -X
+                matWallTopGray,  // +Y (上面＝壁厚グレー #9ca3af)
+                matSoffitShadow, // -Y (底面＝軒裏影色グレー #94a3b8)
+                matWhiteWall,    // +Z
+                matWhiteWall     // -Z
+            ];
             const matSoffitBox = [
                 matWhiteWall,    // +X
                 matWhiteWall,    // -X
@@ -1300,7 +1311,7 @@
                                     ? new THREE.BoxGeometry(boxLen, totalWaistH, wallThick)
                                     : new THREE.BoxGeometry(wallThick, totalWaistH, boxLen);
                                 const kMesh = addWhiteModelMesh(
-                                    geo, matWallBoxGrayTop,
+                                    geo, sp.isCantilever ? matWallBoxCantilever : matWallBoxGrayTop,
                                     isHoriz ? midM : fixedM,
                                     waistBottomY + totalWaistH / 2,
                                     isHoriz ? fixedM : midM,
@@ -1406,10 +1417,13 @@
                         fit === 'genkan_slide' ||
                         (typeof window.isOpeningAtEntranceWall === 'function' && window.isOpeningAtEntranceWall(flData, op.x, op.y, op.orient, op))
                     );
+                    const isKatabiki3D = (fit === 'katabiki' || fit === 'hikido' || fit === 'genkan_slide');
                     const wM = Math.max(0.30, (op.widthP || ot.widthP) * scaleP);
-                    const hM = Math.max(0.30, isGenkan ? Math.max(2.15, (op.heightMm || 2200) / 1000) : ((op.heightMm || ot.heightMm) / 1000));
-                    const sillM = isGenkan ? 0 : ((op.sillMm !== undefined ? op.sillMm : 0) / 1000);
-                    const isWin = isGenkan ? false : (op.isWin !== undefined ? op.isWin : (op.category === 'window' || ot.isWin));
+                    const hM = Math.max(0.30, isGenkan
+                        ? Math.max(2.15, (op.heightMm || 2200) / 1000)
+                        : (isKatabiki3D ? Math.max(2.0, (op.heightMm || 2000) / 1000) : ((op.heightMm || ot.heightMm) / 1000)));
+                    const sillM = (isGenkan || isKatabiki3D) ? 0 : ((op.sillMm !== undefined ? op.sillMm : 0) / 1000);
+                    const isWin = (isGenkan || isKatabiki3D) ? false : (op.isWin !== undefined ? op.isWin : (op.category === 'window' || ot.isWin));
                     const panelMat = isWin ? matGlass : (isGenkan ? matGenkan : matDoorPanel);
                     const frameMat = isWin ? matSashFrame : (isGenkan ? matGenkan : matDoorFrameWood);
                     const dir = op.flip ? -1 : 1;      // 壁の表裏・上下（室内外）方向
@@ -1447,6 +1461,53 @@
                     const innerW = Math.max(0.16, wM - fBar * 2);
                     const innerH = Math.max(0.16, hM - fBar * 2);
 
+                    if (isKatabiki3D) {
+                        // 【片引き戸（3D建築標準造形：室内側＝全幅枠＆引き込み壁＋木製扉、室外側＝開口側半分のみ枠＆木製扉・引き込み側半分はフラット壁）】
+                        const halfW = wM * 0.50;
+                        const openCenterX = (dirX > 0) ? (-wM * 0.25) : (wM * 0.25);
+                        const pocketCenterX = -openCenterX;
+                        const openInnerW = Math.max(0.16, halfW - fBar * 2);
+
+                        // 1. 引き込み側半分（戸袋壁）：室外側(-dir)面を隣接壁(-wallThick/2 * dir)と完全ツライチにしたフラット白壁
+                        const pocketThick = wallThick * 0.72;
+                        const pocketZ = -(wallThick * 0.5 - pocketThick * 0.5) * dir;
+                        addOpPart(halfW, hM, pocketThick, matWhiteWall, pocketCenterX, 0, pocketZ, 0, 'katabiki_pocket_wall');
+
+                        // 2. 開口側半分の貫通ドア枠（室外側・室内側の両方から開口側半分のみ枠が見える）
+                        addOpPart(halfW, fBar, fThick, frameMat, openCenterX, hM / 2 - fBar / 2, 0, 0, 'top_frame');
+                        addOpPart(halfW, fBar * 0.45, fThick, frameMat, openCenterX, -hM / 2 + fBar * 0.22, 0, 0, 'bottom_sill');
+                        addOpPart(fBar, hM, fThick, frameMat, openCenterX - halfW / 2 + fBar / 2, 0, 0, 0, 'left_jamb');
+                        addOpPart(fBar, hM, fThick, frameMat, openCenterX + halfW / 2 - fBar / 2, 0, 0, 0, 'right_jamb');
+
+                        // 3. 室内側（+dir側）の全幅引き込み枠（上鴨居・下Vレール敷居・引き込み端縦枠：室外側には一切出さない）
+                        const inFrameThick = wallThick * 0.36;
+                        const inFrameZ = (wallThick * 0.5 - inFrameThick * 0.5 + 0.012) * dir;
+                        addOpPart(wM, fBar, inFrameThick, frameMat, 0, hM / 2 - fBar / 2, inFrameZ, 0, 'slide_rail');
+                        addOpPart(wM, fBar * 0.45, inFrameThick, frameMat, 0, -hM / 2 + fBar * 0.22, inFrameZ, 0, 'slide_bottom_rail');
+                        const pocketOuterX = (dirX > 0) ? (wM / 2 - fBar / 2) : (-wM / 2 + fBar / 2);
+                        addOpPart(fBar, hM, inFrameThick, frameMat, pocketOuterX, 0, inFrameZ, 0, 'pocket_end_jamb');
+
+                        // 4. 室内側寄りの不透明な木製引き戸パネル1枚（開口側半分を塞ぎ、引手バー付き）
+                        const leafThick = 0.036;
+                        const leafW = openInnerW + 0.04;
+                        const leafZ = (wallThick * 0.5 - leafThick * 0.5 - 0.004) * dir;
+                        addOpPart(leafW, innerH - 0.01, leafThick, panelMat, openCenterX, -0.005, leafZ, 0, 'katabiki_leaf');
+
+                        // 引き戸パネルの左右縦框
+                        const stileW = 0.042;
+                        addOpPart(stileW, innerH - 0.01, leafThick + 0.006, frameMat, openCenterX - leafW / 2 + stileW / 2, -0.005, leafZ, 0, 'leaf_stile_l');
+                        addOpPart(stileW, innerH - 0.01, leafThick + 0.006, frameMat, openCenterX + leafW / 2 - stileW / 2, -0.005, leafZ, 0, 'leaf_stile_r');
+
+                        // 戸先側の引手（室内・室外両面から操作できる掘り込み／バーハンドル）
+                        const handleX = (dirX > 0)
+                            ? (openCenterX + leafW / 2 - 0.085)
+                            : (openCenterX - leafW / 2 + 0.085);
+                        const handleH = isGenkan ? Math.min(0.46, innerH * 0.26) : Math.min(0.22, innerH * 0.14);
+                        addOpPart(isGenkan ? 0.032 : 0.022, handleH, leafThick + 0.032, matDoorHandle, handleX, -0.05, leafZ, 0, 'slide_handle');
+                        if (isGenkan) {
+                            addOpPart(0.08, innerH * 0.68, leafThick + 0.006, matGlass, openCenterX, 0.06, leafZ, 0, 'genkan_katabiki_slit');
+                        }
+                    } else {
                     // 1. 四方外枠（上枠＝鴨居、下枠＝敷居/窓台、左右縦枠）
                     addOpPart(wM, fBar, fThick, frameMat, 0, hM / 2 - fBar / 2, 0, 0, 'top_frame');
                     if (isWin || isGenkan) {
@@ -1456,37 +1517,7 @@
                     addOpPart(fBar, hM, fThick, frameMat, wM / 2 - fBar / 2, 0, 0, 0, 'right_jamb');
 
                     // 2. 建具・サッシ種類別の内部ディテール造形
-                    if (fit === 'katabiki' || fit === 'hikido' || fit === 'genkan_slide') {
-                        // 【片引き戸（引き戸）：上下(レール側 dir)×左右(引き込み側 dirX)の4方向完全対応】
-                        // 1枚の扉リーフ（開口幅の約56%）＋残り44%は実際に通り抜け・奥の空間が見えるオープン開口＋上部鴨居スライドレール＋縦引手バー
-                        const leafW = innerW * 0.56;
-                        const leafThick = 0.042;
-                        const leafCenterX = (dirX > 0)
-                            ? (-innerW / 2 + leafW / 2)
-                            : (innerW / 2 - leafW / 2);
-                        const leafZ = 0.022 * dir;
-
-                        // 上部引き込みガイドレール（開口全幅）
-                        addOpPart(innerW, 0.032, 0.032, frameMat, 0, innerH / 2 - 0.016, leafZ, 0, 'slide_rail');
-
-                        // 1枚の引き戸パネル本体
-                        addOpPart(leafW, innerH - 0.02, leafThick, panelMat, leafCenterX, -0.01, leafZ, 0, 'katabiki_leaf');
-
-                        // 引き戸パネルの周囲框（上下框・左右縦框で1枚扉の輪郭を強調）
-                        const stileW = 0.045;
-                        addOpPart(stileW, innerH - 0.02, leafThick + 0.008, frameMat, leafCenterX - leafW / 2 + stileW / 2, -0.01, leafZ, 0, 'leaf_stile_l');
-                        addOpPart(stileW, innerH - 0.02, leafThick + 0.008, frameMat, leafCenterX + leafW / 2 - stileW / 2, -0.01, leafZ, 0, 'leaf_stile_r');
-
-                        // 戸先側の縦長引手バー（玄関片引戸の場合は大型エントリーバーハンドル＋採光縦スリットを付与）
-                        const handleX = (dirX > 0)
-                            ? (leafCenterX + leafW / 2 - 0.09)
-                            : (leafCenterX - leafW / 2 + 0.09);
-                        const handleH = isGenkan ? Math.min(0.46, innerH * 0.26) : Math.min(0.24, innerH * 0.16);
-                        addOpPart(isGenkan ? 0.032 : 0.024, handleH, leafThick + 0.045, matDoorHandle, handleX, -0.05, leafZ, 0, 'slide_handle');
-                        if (isGenkan) {
-                            addOpPart(0.08, innerH * 0.68, leafThick + 0.006, matGlass, leafCenterX, 0.06, leafZ, 0, 'genkan_katabiki_slit');
-                        }
-                    } else if (fit === 'katahiraki' || fit === 'hiraki') {
+                    if (fit === 'katahiraki' || fit === 'hiraki') {
                         // 【片開きドア / 玄関ドア：上下(dir)×左右(dirX)の4方向完全対応】
                         // 1枚のフル幅ドアパネル＋約10°の微開角度（Depthでも開き戸の立体陰影が出る）＋レバーハンドル（玄関ドアは大型バーハンドル＋縦採光スリット）
                         const leafW = innerW * 0.98;
@@ -1600,6 +1631,7 @@
                             addOpPart(0.022, 0.16, paneThick + 0.02, matDoorHandle, -innerW * 0.42, -0.04, 0.020, 0, 'hikichigai_handle_l');
                             addOpPart(0.022, 0.16, paneThick + 0.02, matDoorHandle, innerW * 0.42, -0.04, -0.020, 0, 'hikichigai_handle_r');
                         }
+                    }
                     }
 
                     buildingGroup.add(opGroup);
