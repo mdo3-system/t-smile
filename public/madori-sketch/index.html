@@ -292,7 +292,7 @@
                             style="font-size: 1.05rem; font-weight: 900; background: linear-gradient(135deg, #38bdf8, #818cf8); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">家づくりAIラボ</span>
                         <span
                             style="font-size: 0.65rem; background: rgba(56, 189, 248, 0.2); border: 1px solid #38bdf8; color: #38bdf8; padding: 1px 5px; border-radius: 4px; font-weight: 800;">3D間取り工房
-                            v2.47</span>
+                            v2.48</span>
                     </a>
                     <div
                         class="hidden xl:inline-flex items-center gap-1.5 text-[11px] text-slate-300 bg-black/30 border border-white/15 px-2 py-0.5 rounded">
@@ -333,7 +333,7 @@
             <div class="flex items-center gap-2">
                 <span class="text-[11px] font-black text-sky-400">🏡 家づくりAIラボ</span>
                 <span id="safeBarVersionBadge"
-                    class="px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-black text-[11px] shadow">3D間取り工房 v2.47</span>
+                    class="px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-black text-[11px] shadow">3D間取り工房 v2.48</span>
                 <span class="text-[10px] text-slate-300 hidden sm:inline">iPad Apple Pencil・2本指ピンチ拡大縮小・画面共有対応</span>
             </div>
             <div class="flex items-center gap-2">
@@ -350,7 +350,7 @@
             <div class="flex items-center gap-1 shrink-0">
                 <span id="appHeaderVersionBadge"
                     class="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400 text-sky-300 font-black text-[11px] mono-num shrink-0 shadow-sm"
-                    title="3D間取り工房 バージョン v2.47">v2.47</span>
+                    title="3D間取り工房 バージョン v2.48">v2.48</span>
                 <div class="flex items-center gap-1 bg-zinc-800 p-0.5 rounded border border-zinc-600">
                     <button onclick="openPresetModal()" title="プラン一覧・家カルテ復元・JSON/FBX読込"
                         class="h-7 px-2 rounded bg-zinc-700 hover:bg-zinc-600 border border-amber-500/50 flex items-center justify-center gap-1 text-amber-300 text-[11px] font-bold shadow-inner whitespace-nowrap">
@@ -1775,8 +1775,8 @@
                     <span
                         class="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-xl">📐</span>
                     <div>
-                        <h3 class="text-base sm:text-lg font-black text-white">3D間取り工房：大画面・ペン作図モード</h3>
-                        <p class="text-[11px] text-amber-300 font-bold">iPad・Androidタブレット・Surfaceペン・PCマウス完全対応</p>
+                        <h3 class="text-base sm:text-lg font-black text-white">3D間取り工房：操作モードを選択して開始</h3>
+                        <p class="text-[11px] text-amber-300 font-bold">iPad（ペン＝作図 / 指＝画面移動）・PCマウス完全対応</p>
                     </div>
                 </div>
                 <button onclick="closeFullscreenModal()" class="text-slate-400 hover:text-white p-1 text-lg"><i
@@ -1784,15 +1784,27 @@
             </div>
 
             <div class="space-y-3 text-xs leading-relaxed text-slate-200 mb-5">
-                <div class="p-3 rounded-xl bg-slate-800/90 border border-slate-700">
-                    <div class="font-extrabold text-amber-300 mb-1 flex items-center gap-1.5">
-                        <i class="fa-solid fa-pen-nib"></i>
-                        <span>ペン入力・パームリジェクション・マウスクリック自動対応</span>
-                    </div>
-                    <p class="text-[11px] text-slate-300">
-                        Apple Pencil・Android Sペン・Surfaceペンで画面に触れると自動的に<strong
-                            class="text-white">「パームリジェクション（手のひら誤タッチ防止）」</strong>が働き、ペン先だけで正確に壁や部屋を描けます（指は画面移動）。PCやペンを使わない場合は、そのままマウスクリックや指タップで作図できます。
-                    </p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button type="button" id="btnStartPenModeFs" onclick="startMadoriWithInputMode('pen_only', true)"
+                        class="p-3.5 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-left shadow-lg border-2 border-amber-300 transition flex flex-col gap-1">
+                        <div class="font-black text-sm flex items-center gap-1.5">
+                            <i class="fa-solid fa-pen-nib"></i>
+                            <span>✏️ ペンモードで開始</span>
+                        </div>
+                        <div class="text-[11px] font-bold text-slate-900/90 leading-snug">
+                            iPad・タブレット推奨（全画面）<br>ペン＝作図 ／ <b>1本指＝画面移動</b> ／ 2本指＝拡大縮小
+                        </div>
+                    </button>
+                    <button type="button" id="btnStartPcMode" onclick="startMadoriWithInputMode('all', false)"
+                        class="p-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-left shadow-lg border-2 border-sky-400/60 transition flex flex-col gap-1">
+                        <div class="font-black text-sm flex items-center gap-1.5 text-sky-300">
+                            <i class="fa-solid fa-computer-mouse"></i>
+                            <span>🖱️ PCモードで開始</span>
+                        </div>
+                        <div class="text-[11px] font-semibold text-slate-300 leading-snug">
+                            PCマウス・指タップ作図向け<br>クリック／タップ＝作図 ／ 2本指＝移動・拡大縮小
+                        </div>
+                    </button>
                 </div>
 
                 <div class="p-3 rounded-xl bg-sky-950/60 border border-sky-500/40">
@@ -1801,23 +1813,21 @@
                         <span>💡 iPad / タブレットで上部ブラウザタブまで完全に消してアプリ化する方法</span>
                     </div>
                     <p class="text-[11px] text-sky-100">
-                        iPadのSafari等では、ブラウザの仕様上アドレスバーやタブが残ります。ブラウザ右上の<strong
-                            class="text-amber-300">「共有ボタン（□に↑）」➔「ホーム画面に追加」</strong>を行ってホーム画面のアイコンから起動すると、<strong
-                            class="text-white">上部のタブまで100%消えた専用ネイティブアプリのフル画面</strong>で快適にご利用いただけます！
+                        ブラウザ右上の<strong class="text-amber-300">「共有ボタン（□に↑）」➔「ホーム画面に追加」</strong>から起動すると、<strong
+                            class="text-white">上部のタブまで100%消えたフル画面</strong>で快適にご利用いただけます。モードは後から上部バーでも切替可能です。
                     </p>
                 </div>
             </div>
 
             <div class="flex flex-col gap-2">
-                <div class="flex flex-col sm:flex-row gap-2.5">
-                    <button onclick="startFullscreenFromModal()"
-                        class="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-sm shadow-lg flex items-center justify-center gap-2 transition">
-                        <i class="fa-solid fa-expand"></i>
-                        <span>全画面モードで開始（推奨）</span>
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <button type="button" id="btnStartPenModeNormal" onclick="startMadoriWithInputMode('pen_only', false)"
+                        class="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-200 font-bold text-xs border border-amber-500/40 transition">
+                        ✏️ 通常画面のままペンモードで開始
                     </button>
-                    <button onclick="closeFullscreenModal()"
-                        class="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-bold text-xs border border-slate-700 transition">
-                        通常の画面のまま使う
+                    <button type="button" onclick="startMadoriWithInputMode('all', true)"
+                        class="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-200 font-bold text-xs border border-sky-500/40 transition">
+                        🖥️ 全画面でPCモード開始
                     </button>
                 </div>
                 <button onclick="closeFullscreenModal(); openPresetModal();"
@@ -1832,7 +1842,7 @@
     <!-- 全画面表示中の右上フローティング解除・クイックバー -->
     <div id="floatingFullscreenBar" style="display: none;"
         class="fixed bottom-3 right-3 z-[100010] items-center gap-1.5 bg-zinc-900/95 border border-amber-500/60 px-3 py-1.5 rounded-full shadow-2xl">
-        <span class="text-[10px] font-black text-sky-300 bg-sky-500/20 border border-sky-400/60 px-2 py-0.5 rounded-full">v2.47</span>
+        <span class="text-[10px] font-black text-sky-300 bg-sky-500/20 border border-sky-400/60 px-2 py-0.5 rounded-full">v2.48</span>
         <span class="text-[10px] font-bold text-amber-300 mr-1"><i class="fa-solid fa-expand mr-1"></i>全画面中</span>
         <button onclick="openLiveShareModal()"
             class="px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 text-cyan-300 border border-cyan-500/50 font-bold text-[11px] flex items-center gap-1 shadow"
@@ -1986,20 +1996,20 @@
     </div>
 
     <!-- 単一責任の原則 (SRP) に基づく分離モジュール群 -->
-    <script>window.MADORI_APP_VERSION = '2.47.0'; window.MADORI_APP_DISPLAY_VERSION = 'v2.47';</script>
-    <script src="/madori-sketch/js/constants/manual_data.js?v=202611301205"></script>
-    <script src="/madori-sketch/js/constants/architectural_specs.js?v=202611301205"></script>
-    <script src="/madori-sketch/js/core/app_state.js?v=202611301205"></script>
-    <script src="/madori-sketch/js/core/metrics_calculator.js?v=202611301205"></script>
-    <script src="/madori-sketch/js/io/json_storage.js?v=202611301205"></script>
-    <script src="/madori-sketch/js/io/dxf_pdf_exporter.js?v=202611301205"></script>
-    <script src="/madori-sketch/js/integration/carte_bridge.js?v=202611301205"></script>
-    <script src="/madori-sketch/js/geometry/room_detector.js?v=202611301205"></script>
-    <script src="/madori-sketch/js/renderer/three_3d.js?v=202611301205"></script>
-    <script src="/madori-sketch/js/renderer/canvas_2d_renderer.js?v=202611301205"></script>
-    <script src="/madori-sketch/js/ui/ui_inspector.js?v=202611301205"></script>
-    <script src="/madori-sketch/js/input/input_controller.js?v=202611301205"></script>
-    <script src="/madori-sketch/js/case/case_manager.js?v=202611301205"></script>
+    <script>window.MADORI_APP_VERSION = '2.48.0'; window.MADORI_APP_DISPLAY_VERSION = 'v2.48';</script>
+    <script src="/madori-sketch/js/constants/manual_data.js?v=202611301340"></script>
+    <script src="/madori-sketch/js/constants/architectural_specs.js?v=202611301340"></script>
+    <script src="/madori-sketch/js/core/app_state.js?v=202611301340"></script>
+    <script src="/madori-sketch/js/core/metrics_calculator.js?v=202611301340"></script>
+    <script src="/madori-sketch/js/io/json_storage.js?v=202611301340"></script>
+    <script src="/madori-sketch/js/io/dxf_pdf_exporter.js?v=202611301340"></script>
+    <script src="/madori-sketch/js/integration/carte_bridge.js?v=202611301340"></script>
+    <script src="/madori-sketch/js/geometry/room_detector.js?v=202611301340"></script>
+    <script src="/madori-sketch/js/renderer/three_3d.js?v=202611301340"></script>
+    <script src="/madori-sketch/js/renderer/canvas_2d_renderer.js?v=202611301340"></script>
+    <script src="/madori-sketch/js/ui/ui_inspector.js?v=202611301340"></script>
+    <script src="/madori-sketch/js/input/input_controller.js?v=202611301340"></script>
+    <script src="/madori-sketch/js/case/case_manager.js?v=202611301340"></script>
     <script>
         const ROOM_TYPES = window.ROOM_TYPES;
         const OPENING_TYPES = window.OPENING_TYPES;
@@ -2172,11 +2182,22 @@
             }
         });
 
-        function startFullscreenFromModal() {
+        function startMadoriWithInputMode(mode, useFullscreen) {
+            if (typeof togglePalmRejectionMode === 'function') {
+                togglePalmRejectionMode(mode === 'pen_only' ? 'pen_only' : 'all');
+            } else if (typeof state !== 'undefined') {
+                state.inputModeSetting = (mode === 'pen_only') ? 'pen_only' : 'all';
+                state.stylusOnlyMode = (mode === 'pen_only');
+            }
             closeFullscreenModal();
-            if (!document.body.classList.contains('is-fullscreen') && typeof toggleFullscreenMode === 'function') {
+            if (useFullscreen && !document.body.classList.contains('is-fullscreen') && typeof toggleFullscreenMode === 'function') {
                 toggleFullscreenMode();
             }
+        }
+        window.startMadoriWithInputMode = startMadoriWithInputMode;
+
+        function startFullscreenFromModal() {
+            startMadoriWithInputMode('pen_only', true);
         }
         window.startFullscreenFromModal = startFullscreenFromModal;
 

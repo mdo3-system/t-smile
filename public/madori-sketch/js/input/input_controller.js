@@ -851,6 +851,7 @@ canvas2d.addEventListener('pointerdown', (e) => {
     // 1. ペン専用モード時の1本指タッチ (e.pointerType === 'touch') ➔ 画面パン移動（2本指になれば上のpinchへ自動昇格）
     // 2. 2本指以上のマルチタッチ
     if ((state.stylusOnlyMode && e.pointerType === 'touch') || activeTouchCount >= 2) {
+        state.wallClickStart = null;
         state.dragAction = {
             type: 'pan',
             startSX: sx,
@@ -3065,10 +3066,13 @@ function openStairModal() {
     const tSteps = (typeof window.stairTurnStepsFromSpec === 'function')
         ? window.stairTurnStepsFromSpec(state.stairTurnSpec || state.stairTurnType || 'turn_3')
         : 3;
+    const widthP = +((state.stairWidthMm || 910) / (state.modulePitch || 910)).toFixed(4) || 1.0;
+    state.stairDrawingSegmentLens = { i1LenP: 0, i2LenP: 0, i3LenP: 0 };
 
     if (pts.length === 2) {
-        const len1 = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-        const est1 = Math.max(1, Math.min(16, Math.round(len1 / 0.25) || 13));
+        const len1 = Math.max(0.25, +Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y).toFixed(4));
+        const est1 = Math.max(1, Math.min(24, Math.round(len1 / 0.25) || 13));
+        state.stairDrawingSegmentLens = { i1LenP: len1, i2LenP: 0, i3LenP: 0 };
         applyModalStairPreset('STRAIGHT');
         const elI1 = document.getElementById('modalStairI1');
         if (elI1) elI1.value = String(est1);
@@ -3077,22 +3081,28 @@ function openStairModal() {
         const seg2Len = Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y);
         const cross = (pts[1].x - pts[0].x) * (pts[2].y - pts[1].y) - (pts[1].y - pts[0].y) * (pts[2].x - pts[1].x);
         const turnDir = cross < -0.01 ? 'left' : 'right';
+        const i1Len = Math.max(0.25, +(seg1Len - widthP * 0.5).toFixed(4));
 
         if (seg2Len <= 1.25) {
             if (ltEl) ltEl.value = 'landing_top';
-            if (stEl) stEl.value = '5';
+            if (stEl) stEl.value = '0';
             if (tEl) tEl.value = 'landing';
-            if (seg1Len >= 2.25) {
-                applyModalStairPreset('L_TOP_TURN');
-            } else {
-                applyModalStairPreset('L_LANDING_TOP');
-            }
+            applyModalStairPreset('L_LANDING_TOP');
+            state.stairDrawingSegmentLens = { i1LenP: i1Len, i2LenP: 0, i3LenP: 0 };
+            const elI1 = document.getElementById('modalStairI1');
+            if (elI1) elI1.value = String(Math.max(1, Math.min(20, Math.round(i1Len / 0.25))));
             const c1DirEl = document.getElementById('modalStairC1Dir');
             if (c1DirEl) c1DirEl.value = turnDir;
         } else {
             if (ltEl) ltEl.value = 'auto';
             if (stEl) stEl.value = '0';
             applyModalStairPreset('L_STANDARD');
+            const i2Len = Math.max(0.25, +(seg2Len - widthP * 0.5).toFixed(4));
+            state.stairDrawingSegmentLens = { i1LenP: i1Len, i2LenP: i2Len, i3LenP: 0 };
+            const elI1 = document.getElementById('modalStairI1');
+            const elI2 = document.getElementById('modalStairI2');
+            if (elI1) elI1.value = String(Math.max(1, Math.min(20, Math.round(i1Len / 0.25))));
+            if (elI2) elI2.value = String(Math.max(1, Math.min(20, Math.round(i2Len / 0.25))));
             const c1DirEl = document.getElementById('modalStairC1Dir');
             if (c1DirEl) c1DirEl.value = turnDir;
             const c1El = document.getElementById('modalStairC1');
@@ -3109,10 +3119,28 @@ function openStairModal() {
 
         if (seg1Len <= 1.25 && seg3Len <= 1.25) {
             applyModalStairPreset('CRANK_BOTH_TURN');
+            const i2Len = Math.max(0.25, +(seg2Len - widthP).toFixed(4));
+            state.stairDrawingSegmentLens = { i1LenP: 0, i2LenP: i2Len, i3LenP: 0 };
+            const elI2 = document.getElementById('modalStairI2');
+            if (elI2) elI2.value = String(Math.max(1, Math.min(20, Math.round(i2Len / 0.25))));
         } else if (seg3Len <= 1.25 && seg2Len > 1.25) {
             applyModalStairPreset('L_PLUS_TOP_TURN');
+            const i1Len = Math.max(0.25, +(seg1Len - widthP * 0.5).toFixed(4));
+            const i2Len = Math.max(0.25, +(seg2Len - widthP).toFixed(4));
+            state.stairDrawingSegmentLens = { i1LenP: i1Len, i2LenP: i2Len, i3LenP: 0 };
+            const elI1 = document.getElementById('modalStairI1');
+            const elI2 = document.getElementById('modalStairI2');
+            if (elI1) elI1.value = String(Math.max(1, Math.min(20, Math.round(i1Len / 0.25))));
+            if (elI2) elI2.value = String(Math.max(1, Math.min(20, Math.round(i2Len / 0.25))));
         } else {
             applyModalStairPreset('U_6TURN');
+            const i1Len = Math.max(0.25, +(seg1Len - widthP * 0.5).toFixed(4));
+            const i3Len = Math.max(0.25, +(seg3Len - widthP * 0.5).toFixed(4));
+            state.stairDrawingSegmentLens = { i1LenP: i1Len, i2LenP: 0, i3LenP: i3Len };
+            const elI1 = document.getElementById('modalStairI1');
+            const elI3 = document.getElementById('modalStairI3');
+            if (elI1) elI1.value = String(Math.max(1, Math.min(20, Math.round(i1Len / 0.25))));
+            if (elI3) elI3.value = String(Math.max(1, Math.min(20, Math.round(i3Len / 0.25))));
         }
         const c1DirEl = document.getElementById('modalStairC1Dir');
         const c2DirEl = document.getElementById('modalStairC2Dir');
@@ -3175,6 +3203,7 @@ function confirmCreateStairFromModal() {
     closeStairModal();
     state.stairDrawingPoints = [];
     state.stairTempCurPoint = null;
+    state.stairDrawingSegmentLens = null;
     if (typeof renderSubToolbar === 'function') renderSubToolbar();
     if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
     request2DRedraw();
@@ -3292,6 +3321,10 @@ function createStairFromPoints(pts, widthMm, dir, turnType, customSteps, landing
     const wP = Math.max(widthP, +(maxX - minX).toFixed(3) || widthP);
     const hP = Math.max(widthP, +(maxY - minY).toFixed(3) || (widthP * 2));
 
+    const segLens = (modularOverrides && modularOverrides.i1LenP !== undefined)
+        ? modularOverrides
+        : (state.stairDrawingSegmentLens || {});
+
     const newStair = {
         id: uid(),
         kind: 'stair',
@@ -3309,6 +3342,9 @@ function createStairFromPoints(pts, widthMm, dir, turnType, customSteps, landing
         c2Steps: c2Steps,
         c2Dir: c2Dir,
         i3Steps: i3Steps,
+        i1LenP: segLens.i1LenP || 0,
+        i2LenP: segLens.i2LenP || 0,
+        i3LenP: segLens.i3LenP || 0,
         points: JSON.parse(JSON.stringify(pts)),
         x: minX,
         y: minY,

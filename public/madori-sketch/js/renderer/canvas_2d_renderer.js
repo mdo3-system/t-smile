@@ -880,10 +880,10 @@ function computeStairModularLayout(st) {
     const rawBlocks = [];
     let cursor = { x: 0, y: 0 };
 
-    const pushStraightBlock = (id, stepCount) => {
+    const pushStraightBlock = (id, stepCount, overrideLenP) => {
         if (stepCount <= 0) return;
-        let len = +(stepCount * stdTreadP).toFixed(4);
-        if (cfg.isLegacyStraight && st && st.w && st.h) {
+        let len = (overrideLenP && overrideLenP > 0.05) ? +overrideLenP.toFixed(4) : +(stepCount * stdTreadP).toFixed(4);
+        if (cfg.isLegacyStraight && st && st.w && st.h && !(overrideLenP && overrideLenP > 0.05)) {
             len = Math.max(st.w, st.h);
         }
         const pIn = { x: cursor.x, y: cursor.y };
@@ -914,11 +914,11 @@ function computeStairModularLayout(st) {
         dCur = dNext;
     };
 
-    pushStraightBlock('I1', cfg.i1Steps);
+    pushStraightBlock('I1', cfg.i1Steps, st && st.i1LenP);
     pushCornerBlock('C1', cfg.c1Steps, cfg.c1Dir);
-    pushStraightBlock('I2', cfg.i2Steps);
+    pushStraightBlock('I2', cfg.i2Steps, st && st.i2LenP);
     pushCornerBlock('C2', cfg.c2Steps, cfg.c2Dir);
-    pushStraightBlock('I3', cfg.i3Steps);
+    pushStraightBlock('I3', cfg.i3Steps, st && st.i3LenP);
 
     if (rawBlocks.length === 0) {
         pushStraightBlock('I1', 13);
