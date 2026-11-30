@@ -441,16 +441,30 @@ function renderSubToolbar() {
         const curR = spaceToolMap[tool] || 'LDK';
         const shapeMode = state.roomDrawShape || 'rect';
         const ptLen = (state.roomPolyPoints || []).length;
+        const polyEdgeMode = state.roomPolyEdgeMode || 'line';
+        const polyArcPreset = state.roomPolyArcPreset || 'quarter';
+        const polyArcFlip = !!state.roomPolyArcFlip;
         const shapeBtns = `
             <div class="inline-flex items-center rounded-lg overflow-hidden border border-slate-600 shrink-0 mr-1">
                 <button type="button" id="btnRoomShapeRect" onpointerdown="event.preventDefault(); setRoomDrawShape('rect')" onclick="setRoomDrawShape('rect')" class="px-2 py-0.5 text-[11px] font-bold transition ${shapeMode === 'rect' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:text-white'}" title="ドラッグで矩形（長方形・正方形）を作成">□ 矩形</button>
-                <button type="button" id="btnRoomShapePoly" onpointerdown="event.preventDefault(); setRoomDrawShape('polygon')" onclick="setRoomDrawShape('polygon')" class="px-2 py-0.5 text-[11px] font-bold border-l border-slate-600 transition ${shapeMode === 'polygon' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:text-white'}" title="頂点を順番にタップしてL字・凹凸など任意の多角形で作成">⬠ 多角形</button>
+                <button type="button" id="btnRoomShapePoly" onpointerdown="event.preventDefault(); setRoomDrawShape('polygon')" onclick="setRoomDrawShape('polygon')" class="px-2 py-0.5 text-[11px] font-bold border-l border-slate-600 transition ${shapeMode === 'polygon' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:text-white'}" title="頂点を順番にタップしてL字・凹凸・円弧Rなど任意の多角形で作成">⬠ 多角形</button>
             </div>
         `;
+        const polyArcBtns = (shapeMode === 'polygon' && polyEdgeMode === 'arc') ? `
+            <button type="button" onpointerdown="event.preventDefault(); setRoomPolyArcPreset('quarter')" onclick="setRoomPolyArcPreset('quarter')" class="px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${polyArcPreset === 'quarter' ? 'bg-sky-500 text-slate-950 border-sky-300' : 'bg-slate-800 text-slate-200 border-slate-600'}">1/4円R</button>
+            <button type="button" onpointerdown="event.preventDefault(); setRoomPolyArcPreset('semi')" onclick="setRoomPolyArcPreset('semi')" class="px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${polyArcPreset === 'semi' ? 'bg-sky-500 text-slate-950 border-sky-300' : 'bg-slate-800 text-slate-200 border-slate-600'}">半円</button>
+            <button type="button" onpointerdown="event.preventDefault(); setRoomPolyArcPreset('gentle')" onclick="setRoomPolyArcPreset('gentle')" class="px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${polyArcPreset === 'gentle' ? 'bg-sky-500 text-slate-950 border-sky-300' : 'bg-slate-800 text-slate-200 border-slate-600'}">ゆるR</button>
+            <button type="button" onpointerdown="event.preventDefault(); toggleRoomPolyArcFlip()" onclick="toggleRoomPolyArcFlip()" class="px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${polyArcFlip ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 text-sky-200 border-sky-500/50'}">⇄ ${polyArcFlip ? '反転中' : '反転'}</button>
+        ` : '';
         const polyControls = shapeMode === 'polygon' ? `
             <div class="inline-flex items-center gap-1 bg-emerald-950/50 border border-emerald-500/50 rounded-lg px-2 py-0.5 shrink-0 mr-1">
-                <span class="text-[11px] font-bold text-emerald-300">頂点:${ptLen}</span>
-                <button type="button" onclick="if(typeof undoRoomPolyPoint==='function')undoRoomPolyPoint()" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold border border-slate-600">↩ 1点戻す</button>
+                <div class="inline-flex items-center rounded overflow-hidden border border-slate-600 shrink-0">
+                    <button type="button" id="btnRoomPolyEdgeLine" onpointerdown="event.preventDefault(); setRoomPolyEdgeMode('line')" onclick="setRoomPolyEdgeMode('line')" class="px-1.5 py-0.5 text-[10px] font-bold ${polyEdgeMode === 'line' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}">／ 直線</button>
+                    <button type="button" id="btnRoomPolyEdgeArc" onpointerdown="event.preventDefault(); setRoomPolyEdgeMode('arc')" onclick="setRoomPolyEdgeMode('arc')" class="px-1.5 py-0.5 text-[10px] font-bold border-l border-slate-600 ${polyEdgeMode === 'arc' ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-300'}">⌒ 円弧(R)</button>
+                </div>
+                ${polyArcBtns}
+                <span class="text-[11px] font-bold text-emerald-300 ml-0.5">点:${ptLen}</span>
+                <button type="button" onclick="if(typeof undoRoomPolyPoint==='function')undoRoomPolyPoint()" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold border border-slate-600">↩ 戻す</button>
                 <button type="button" id="btnFinishRoomPoly" onclick="if(typeof finishRoomPolygon==='function')finishRoomPolygon()" class="px-2 py-0.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-extrabold">✔ 確定(${ptLen >= 3 ? '作成可' : '3点〜'})</button>
                 <button type="button" onclick="if(typeof cancelRoomPoly==='function')cancelRoomPoly()" class="px-1.5 py-0.5 rounded bg-rose-900/70 hover:bg-rose-800 text-rose-200 text-[10px] font-bold">✖</button>
             </div>
@@ -1918,14 +1932,39 @@ function setRoomDrawShape(shape) {
     state.roomDrawShape = (shape === 'polygon') ? 'polygon' : 'rect';
     if (state.roomDrawShape !== 'polygon') {
         state.roomPolyPoints = [];
+        state.roomPolyStepCounts = [];
     }
     renderSubToolbar();
     request2DRedraw();
     showToast(state.roomDrawShape === 'polygon'
-        ? '⬠ 多角形モード：頂点を順番にタップし、始点タップまたは「✔ 確定」で多角形の部屋・階段室を作成します'
+        ? '⬠ 多角形モード：頂点を順番にタップ（⌒ 円弧(R)で曲線辺も可）し、始点タップまたは「✔ 確定」で作成します'
         : '□ 矩形モード：ドラッグで長方形・正方形の部屋を作成します');
 }
 window.setRoomDrawShape = setRoomDrawShape;
+
+function setRoomPolyEdgeMode(mode) {
+    state.roomPolyEdgeMode = (mode === 'arc') ? 'arc' : 'line';
+    renderSubToolbar();
+    request2DRedraw();
+    showToast(state.roomPolyEdgeMode === 'arc'
+        ? '⌒ 円弧(R)辺モード：次の頂点までを1/4円R・半円・ゆるRの曲線でつなぎます'
+        : '／ 直線辺モード：次の頂点までを直線でつなぎます');
+}
+window.setRoomPolyEdgeMode = setRoomPolyEdgeMode;
+
+function setRoomPolyArcPreset(preset) {
+    state.roomPolyArcPreset = ['quarter', 'semi', 'gentle'].includes(preset) ? preset : 'quarter';
+    renderSubToolbar();
+    request2DRedraw();
+}
+window.setRoomPolyArcPreset = setRoomPolyArcPreset;
+
+function toggleRoomPolyArcFlip() {
+    state.roomPolyArcFlip = !state.roomPolyArcFlip;
+    renderSubToolbar();
+    request2DRedraw();
+}
+window.toggleRoomPolyArcFlip = toggleRoomPolyArcFlip;
 
 function setWallDrawShape(mode) {
     const valid = ['ortho', 'diagonal', 'arc'].includes(mode) ? mode : 'ortho';

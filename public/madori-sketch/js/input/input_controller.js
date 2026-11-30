@@ -953,12 +953,31 @@ canvas2d.addEventListener('pointerdown', (e) => {
         const targetRoomType = spaceToolMap[state.activeTool];
         if (state.roomDrawShape === 'polygon') {
             if (!Array.isArray(state.roomPolyPoints)) state.roomPolyPoints = [];
+            if (!Array.isArray(state.roomPolyStepCounts)) state.roomPolyStepCounts = [];
             const pts = state.roomPolyPoints;
+            const useArc = (state.roomPolyEdgeMode === 'arc') && pts.length >= 1 && typeof window.buildWallArcPoints === 'function';
             if (pts.length >= 3 && Math.hypot(pts[0].x - snappedX, pts[0].y - snappedY) < 0.35) {
+                if (useArc) {
+                    const lastPt = pts[pts.length - 1];
+                    const arcInfo = window.buildWallArcPoints(lastPt.x, lastPt.y, pts[0].x, pts[0].y, state.roomPolyArcPreset || 'quarter', !!state.roomPolyArcFlip);
+                    const midPts = (arcInfo.points || []).slice(1, -1);
+                    midPts.forEach(p => pts.push(p));
+                }
                 finishRoomPolygon(targetRoomType);
                 return;
             }
-            pts.push({ x: snappedX, y: snappedY });
+            if (useArc) {
+                const prevPt = pts[pts.length - 1];
+                if (Math.hypot(prevPt.x - snappedX, prevPt.y - snappedY) >= 0.05) {
+                    const arcInfo = window.buildWallArcPoints(prevPt.x, prevPt.y, snappedX, snappedY, state.roomPolyArcPreset || 'quarter', !!state.roomPolyArcFlip);
+                    const addPts = (arcInfo.points || []).slice(1);
+                    addPts.forEach(p => pts.push(p));
+                    state.roomPolyStepCounts.push(addPts.length);
+                }
+            } else {
+                pts.push({ x: snappedX, y: snappedY });
+                state.roomPolyStepCounts.push(1);
+            }
             const rtLabel = (ROOM_TYPES[targetRoomType] && ROOM_TYPES[targetRoomType].label) || '部屋';
             showToast(`${rtLabel}の頂点 ${pts.length} 点目を追加（始点タップまたは「✔ 確定」で作成）`);
             if (typeof renderSubToolbar === 'function') renderSubToolbar();
@@ -4000,6 +4019,7 @@ function finishRoomPolygon(explicitType) {
     };
     fl.rooms.push(newRoom);
     state.roomPolyPoints = [];
+    state.roomPolyStepCounts = [];
     state.selectedItem = { kind: 'room', id: newRoom.id, floor: state.currentFloor };
     saveHistorySnapshot();
     if (typeof renderSubToolbar === 'function') renderSubToolbar();
@@ -4012,7 +4032,12 @@ function finishRoomPolygon(explicitType) {
 
 function undoRoomPolyPoint() {
     if (Array.isArray(state.roomPolyPoints) && state.roomPolyPoints.length > 0) {
-        state.roomPolyPoints.pop();
+        const cnt = (Array.isArray(state.roomPolyStepCounts) && state.roomPolyStepCounts.length > 0)
+            ? state.roomPolyStepCounts.pop()
+            : 1;
+        for (let i = 0; i < cnt && state.roomPolyPoints.length > 0; i++) {
+            state.roomPolyPoints.pop();
+        }
         if (typeof renderSubToolbar === 'function') renderSubToolbar();
         request2DRedraw();
     }
@@ -4020,6 +4045,7 @@ function undoRoomPolyPoint() {
 
 function cancelRoomPoly() {
     state.roomPolyPoints = [];
+    state.roomPolyStepCounts = [];
     if (typeof renderSubToolbar === 'function') renderSubToolbar();
     request2DRedraw();
 }

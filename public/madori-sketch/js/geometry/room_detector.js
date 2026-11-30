@@ -310,14 +310,19 @@
                     if (signedArea < -0.3) {
                         let koshikabeLen = 0;
                         let totalEdgeLen = 0;
+                        let koshikabeCount = 0;
                         for (let ei = 0; ei < pts.length; ei++) {
                             const pa = pts[ei];
                             const pb = pts[(ei + 1) % pts.length];
                             const elen = Math.hypot(pb.x - pa.x, pb.y - pa.y);
                             totalEdgeLen += elen;
-                            if (edgeWallTypes[ei] === 'koshikabe') koshikabeLen += elen;
+                            if (edgeWallTypes[ei] === 'koshikabe') {
+                                koshikabeLen += elen;
+                                koshikabeCount++;
+                            }
                         }
-                        const isKoshikabeDominant = totalEdgeLen > 0 && (koshikabeLen / totalEdgeLen) >= 0.5;
+                        const kRatio = totalEdgeLen > 0 ? (koshikabeLen / totalEdgeLen) : 0;
+                        const isKoshikabeDominant = kRatio >= 0.5 || (kRatio >= 0.35 && koshikabeCount >= 2);
                         candidateFaces.push({ pts: pts, absArea: Math.abs(signedArea), isKoshikabeDominant });
                     }
                 }

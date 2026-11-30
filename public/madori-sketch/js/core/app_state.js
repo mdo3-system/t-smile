@@ -52,6 +52,10 @@ const state = {
     subRoomType: 'LDK',
     roomDrawShape: 'rect',       // 部屋・階段室等の作図形状：'rect'（矩形ドラッグ）| 'polygon'（多角形頂点タップ）
     roomPolyPoints: [],          // 多角形部屋作図中の頂点配列 [{x, y}, ...]
+    roomPolyStepCounts: [],      // 多角形部屋1クリックごとの追加頂点数履歴（1手戻す用）
+    roomPolyEdgeMode: 'line',    // 多角形部屋の次の辺：'line'（直線）| 'arc'（円弧R）
+    roomPolyArcPreset: 'quarter',// 多角形円弧プリセット：'quarter' | 'semi' | 'gentle'
+    roomPolyArcFlip: false,      // 多角形円弧のふくらみ方向反転
     subWallType: 'wall',         // 'wall', 'tarekabe', 'koshikabe', 'agarikamachi'
     subWallHeights: {            // 壁種別ごとのデフォルト高さ(mm)
         wall: 2450,

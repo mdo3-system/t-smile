@@ -3148,8 +3148,22 @@ function drawPolyPillarPreview2D() {
         ctx.lineTo(pt.x, pt.y);
     }
     if (state.lastHoverWorld) {
-        const ph = worldPToScreen(state.lastHoverWorld.x, state.lastHoverWorld.y);
-        ctx.lineTo(ph.x, ph.y);
+        const lastPt = pts[pts.length - 1];
+        if (state.roomPolyEdgeMode === 'arc' && typeof window.buildWallArcPoints === 'function') {
+            const arcInfo = window.buildWallArcPoints(
+                lastPt.x, lastPt.y,
+                state.lastHoverWorld.x, state.lastHoverWorld.y,
+                state.roomPolyArcPreset || 'quarter',
+                !!state.roomPolyArcFlip
+            );
+            (arcInfo.points || []).slice(1).forEach(ap => {
+                const sp = worldPToScreen(ap.x, ap.y);
+                ctx.lineTo(sp.x, sp.y);
+            });
+        } else {
+            const ph = worldPToScreen(state.lastHoverWorld.x, state.lastHoverWorld.y);
+            ctx.lineTo(ph.x, ph.y);
+        }
     }
     ctx.stroke();
     pts.forEach(pt => {
@@ -3178,8 +3192,22 @@ function drawRoomPolyPreview2D() {
         ctx.lineTo(pt.x, pt.y);
     }
     if (state.lastHoverWorld) {
-        const ph = worldPToScreen(state.lastHoverWorld.x, state.lastHoverWorld.y);
-        ctx.lineTo(ph.x, ph.y);
+        const lastPt = pts[pts.length - 1];
+        if (state.roomPolyEdgeMode === 'arc' && typeof window.buildWallArcPoints === 'function') {
+            const arcInfo = window.buildWallArcPoints(
+                lastPt.x, lastPt.y,
+                state.lastHoverWorld.x, state.lastHoverWorld.y,
+                state.roomPolyArcPreset || 'quarter',
+                !!state.roomPolyArcFlip
+            );
+            (arcInfo.points || []).slice(1).forEach(ap => {
+                const sp = worldPToScreen(ap.x, ap.y);
+                ctx.lineTo(sp.x, sp.y);
+            });
+        } else {
+            const ph = worldPToScreen(state.lastHoverWorld.x, state.lastHoverWorld.y);
+            ctx.lineTo(ph.x, ph.y);
+        }
     }
     if (pts.length >= 2) ctx.closePath();
     ctx.fill();

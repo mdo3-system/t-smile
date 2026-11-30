@@ -1250,34 +1250,94 @@
                     const hasNormalWallsOnFloor = (flData.walls || []).some(w => !w.wallType || w.wallType === 'wall');
                     if (!rm.isAutoDetected && rt.hasWall && (!hasNormalWallsOnFloor || isBalcony)) {
                         if (isBalcony) {
-                            // バルコニー部屋の腰壁（手すり壁）：1Fの壁位置（baseY＝1F外壁上端ライン、さらにキャンチ跳ね出し辺は床下400mm位置）まで下端を伸ばして1F壁と隙間なく連結する
-                            const balEdges = [
-                                { orient: 'h', fixedP: rm.y, sP: rm.x, eP: rm.x + rm.w },
-                                { orient: 'h', fixedP: rm.y + rm.h, sP: rm.x, eP: rm.x + rm.w },
-                                { orient: 'v', fixedP: rm.x, sP: rm.y, eP: rm.y + rm.h },
-                                { orient: 'v', fixedP: rm.x + rm.w, sP: rm.y, eP: rm.y + rm.h }
-                            ];
-                            balEdges.forEach(ed => {
-                                const hasExplicitWallOnEdge = (flData.walls || []).some(w => {
-                                    const wH = Math.abs(w.y1 - w.y2) < 0.05;
-                                    const wV = Math.abs(w.x1 - w.x2) < 0.05;
-                                    if (ed.orient === 'h' && wH && Math.abs(w.y1 - ed.fixedP) < 0.12) {
-                                        return Math.max(ed.sP, Math.min(w.x1, w.x2)) < Math.min(ed.eP, Math.max(w.x1, w.x2)) - 0.05;
+                            // バルコニー部屋の腰壁（手すり壁）：多角形points（円弧含む）があればその各辺、矩形なら4辺で生成
+                            if (Array.isArray(rm.points) && rm.points.length >= 3) {
+                                const pts = rm.points;
+                                for (let ei = 0; ei < pts.length; ei++) {
+                                    const pa = pts[ei];
+                                    const pb = pts[(ei + 1) % pts.length];
+                                    const lenP = Math.hypot(pb.x - pa.x, pb.y - pa.y);
+                                    if (lenP < 0.02) continue;
+                                    const isH = Math.abs(pa.y - pb.y) < 0.03;
+                                    const isV = Math.abs(pa.x - pb.x) < 0.03;
+                                    if (isH || isV) {
+                                        const ed = isH
+                                            ? { orient: 'h', fixedP: (pa.y + pb.y) * 0.5, sP: Math.min(pa.x, pb.x), eP: Math.max(pa.x, pb.x) }
+                                            : { orient: 'v', fixedP: (pa.x + pb.x) * 0.5, sP: Math.min(pa.y, pb.y), eP: Math.max(pa.y, pb.y) };
+                                        const hasExplicitWallOnEdge = (flData.walls || []).some(w => {
+                                            const wH = Math.abs(w.y1 - w.y2) < 0.05;
+                                            const wV = Math.abs(w.x1 - w.x2) < 0.05;
+                                            if (ed.orient === 'h' && wH && Math.abs(w.y1 - ed.fixedP) < 0.12) {
+                                                return Math.max(ed.sP, Math.min(w.x1, w.x2)) < Math.min(ed.eP, Math.max(w.x1, w.x2)) - 0.05;
+                                            }
+                                            if (ed.orient === 'v' && wV && Math.abs(w.x1 - ed.fixedP) < 0.12) {
+                                                return Math.max(ed.sP, Math.min(w.y1, w.y2)) < Math.min(ed.eP, Math.max(w.y1, w.y2)) - 0.05;
+                                            }
+                                            return false;
+                                        });
+                                        if (hasExplicitWallOnEdge) continue;
+                                        const subParts = splitWallByCantilever3D(flNum, flData, ed.orient, ed.fixedP, ed.sP, ed.eP, slabHeight);
+                                        subParts.forEach(sp => {
+                                            const dropDown = (flNum >= 2) ? (sp.isCantilever ? 0.24 : slabHeight) : 0.0;
+                                            const wY = baseY + slabHeight - dropDown;
+                                            const hWall = 1.10 + dropDown;
+                                            buildWallWithOpeningCutouts3D(ed.orient, ed.fixedP, sp.sP, sp.eP, wY, hWall, wallThick, flData.openings, scaleP, matWhiteWall, baseY + slabHeight, matWallBoxGrayTop);
+                                        });
+                                    } else {
+                                        // 斜め・円弧ポリゴン辺：既存斜め壁と重複しなければ手すり腰壁を描画
+                                        const midX = (pa.x + pb.x) * 0.5;
+                                        const midY = (pa.y + pb.y) * 0.5;
+                                        const hasExplicitDiag = (flData.walls || []).some(w => {
+                                            const wmX = (w.x1 + w.x2) * 0.5;
+                                            const wmY = (w.y1 + w.y2) * 0.5;
+                                            return Math.hypot(wmX - midX, wmY - midY) < 0.15;
+                                        });
+                                        if (hasExplicitDiag) continue;
+                                        const dropDown = (flNum >= 2) ? slabHeight : 0.0;
+                                        const wY = baseY + slabHeight - dropDown;
+                                        const hWall = 1.10 + dropDown;
+                                        const dxM = (pb.x - pa.x) * scaleP;
+                                        const dzM = (pb.y - pa.y) * scaleP;
+                                        const wLenM = Math.hypot(dxM, dzM) + wallThick * 0.5;
+                                        const angle = Math.atan2(dzM, dxM);
+                                        const geo = new THREE.BoxGeometry(wLenM, hWall, wallThick);
+                                        const mesh = new THREE.Mesh(geo, [matWhiteWall, matWhiteWall, matWallTopGray, matWhiteWall, matWhiteWall, matWhiteWall]);
+                                        mesh.position.set(midX * scaleP, wY + hWall / 2, midY * scaleP);
+                                        mesh.rotation.y = -angle;
+                                        mesh.castShadow = true;
+                                        mesh.receiveShadow = true;
+                                        buildingGroup.add(mesh);
                                     }
-                                    if (ed.orient === 'v' && wV && Math.abs(w.x1 - ed.fixedP) < 0.12) {
-                                        return Math.max(ed.sP, Math.min(w.y1, w.y2)) < Math.min(ed.eP, Math.max(w.y1, w.y2)) - 0.05;
-                                    }
-                                    return false;
+                                }
+                            } else {
+                                const balEdges = [
+                                    { orient: 'h', fixedP: rm.y, sP: rm.x, eP: rm.x + rm.w },
+                                    { orient: 'h', fixedP: rm.y + rm.h, sP: rm.x, eP: rm.x + rm.w },
+                                    { orient: 'v', fixedP: rm.x, sP: rm.y, eP: rm.y + rm.h },
+                                    { orient: 'v', fixedP: rm.x + rm.w, sP: rm.y, eP: rm.y + rm.h }
+                                ];
+                                balEdges.forEach(ed => {
+                                    const hasExplicitWallOnEdge = (flData.walls || []).some(w => {
+                                        const wH = Math.abs(w.y1 - w.y2) < 0.05;
+                                        const wV = Math.abs(w.x1 - w.x2) < 0.05;
+                                        if (ed.orient === 'h' && wH && Math.abs(w.y1 - ed.fixedP) < 0.12) {
+                                            return Math.max(ed.sP, Math.min(w.x1, w.x2)) < Math.min(ed.eP, Math.max(w.x1, w.x2)) - 0.05;
+                                        }
+                                        if (ed.orient === 'v' && wV && Math.abs(w.x1 - ed.fixedP) < 0.12) {
+                                            return Math.max(ed.sP, Math.min(w.y1, w.y2)) < Math.min(ed.eP, Math.max(w.y1, w.y2)) - 0.05;
+                                        }
+                                        return false;
+                                    });
+                                    if (hasExplicitWallOnEdge) return;
+                                    const subParts = splitWallByCantilever3D(flNum, flData, ed.orient, ed.fixedP, ed.sP, ed.eP, slabHeight);
+                                    subParts.forEach(sp => {
+                                        const dropDown = (flNum >= 2) ? (sp.isCantilever ? 0.24 : slabHeight) : 0.0;
+                                        const wY = baseY + slabHeight - dropDown;
+                                        const hWall = 1.10 + dropDown;
+                                        buildWallWithOpeningCutouts3D(ed.orient, ed.fixedP, sp.sP, sp.eP, wY, hWall, wallThick, flData.openings, scaleP, matWhiteWall, baseY + slabHeight, matWallBoxGrayTop);
+                                    });
                                 });
-                                if (hasExplicitWallOnEdge) return;
-                                const subParts = splitWallByCantilever3D(flNum, flData, ed.orient, ed.fixedP, ed.sP, ed.eP, slabHeight);
-                                subParts.forEach(sp => {
-                                    const dropDown = (flNum >= 2) ? (sp.isCantilever ? 0.24 : slabHeight) : 0.0;
-                                    const wY = baseY + slabHeight - dropDown;
-                                    const hWall = 1.10 + dropDown;
-                                    buildWallWithOpeningCutouts3D(ed.orient, ed.fixedP, sp.sP, sp.eP, wY, hWall, wallThick, flData.openings, scaleP, matWhiteWall, baseY + slabHeight, matWallBoxGrayTop);
-                                });
-                            });
+                            }
                         } else if (!hasNormalWallsOnFloor) {
                             const wY = baseY;
                             const hWall = wallHeight + slabHeight;
