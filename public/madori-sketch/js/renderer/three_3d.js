@@ -548,9 +548,44 @@
             return /階段|吹抜|吹き抜け|中庭/.test(rName);
         };
 
-        // 1. 明示的な階段室・吹き抜け・中庭の範囲を追加
+        // 1. 明示的な階段室・吹き抜け・中庭の範囲を追加（多角形pointsがあれば水平ストリップ分解で精密くり抜き）
         rooms.forEach(rm => {
-            if (isStairOrVoidRoom(rm) && rm.w > 0.05 && rm.h > 0.05) {
+            if (!isStairOrVoidRoom(rm) || rm.w <= 0.05 || rm.h <= 0.05) return;
+            if (Array.isArray(rm.points) && rm.points.length >= 3) {
+                const pts = rm.points;
+                const minY = Math.min(...pts.map(p => p.y));
+                const maxY = Math.max(...pts.map(p => p.y));
+                const stepY = 0.125;
+                const strips = [];
+                for (let y = minY; y < maxY - 1e-5; y += stepY) {
+                    const yEnd = Math.min(maxY, y + stepY);
+                    const cy = (y + yEnd) * 0.5;
+                    const xs = [];
+                    for (let i = 0; i < pts.length; i++) {
+                        const a = pts[i], b = pts[(i + 1) % pts.length];
+                        if ((a.y > cy) !== (b.y > cy)) {
+                            xs.push(a.x + (cy - a.y) * (b.x - a.x) / (b.y - a.y));
+                        }
+                    }
+                    xs.sort((u, v) => u - v);
+                    for (let k = 0; k + 1 < xs.length; k += 2) {
+                        const x0 = +xs[k].toFixed(4), x1 = +xs[k + 1].toFixed(4);
+                        if (x1 - x0 > 0.02) {
+                            strips.push({ x: x0, y: +y.toFixed(4), w: +(x1 - x0).toFixed(4), h: +(yEnd - y).toFixed(4) });
+                        }
+                    }
+                }
+                const merged = [];
+                strips.forEach(p => {
+                    const prev = merged[merged.length - 1];
+                    if (prev && Math.abs(prev.x - p.x) < 1e-3 && Math.abs(prev.w - p.w) < 1e-3 && Math.abs((prev.y + prev.h) - p.y) < 1e-3) {
+                        prev.h = +(prev.h + p.h).toFixed(4);
+                    } else {
+                        merged.push(p);
+                    }
+                });
+                merged.forEach(p => cutouts.push(p));
+            } else {
                 cutouts.push({ x: rm.x, y: rm.y, w: rm.w, h: rm.h });
             }
         });
@@ -1508,130 +1543,130 @@
                             addOpPart(0.08, innerH * 0.68, leafThick + 0.006, matGlass, openCenterX, 0.06, leafZ, 0, 'genkan_katabiki_slit');
                         }
                     } else {
-                    // 1. 四方外枠（上枠＝鴨居、下枠＝敷居/窓台、左右縦枠）
-                    addOpPart(wM, fBar, fThick, frameMat, 0, hM / 2 - fBar / 2, 0, 0, 'top_frame');
-                    if (isWin || isGenkan) {
-                        addOpPart(wM, fBar * 0.85, fThick + 0.012, frameMat, 0, -hM / 2 + fBar * 0.42, 0, 0, 'bottom_sill');
-                    }
-                    addOpPart(fBar, hM, fThick, frameMat, -wM / 2 + fBar / 2, 0, 0, 0, 'left_jamb');
-                    addOpPart(fBar, hM, fThick, frameMat, wM / 2 - fBar / 2, 0, 0, 0, 'right_jamb');
-
-                    // 2. 建具・サッシ種類別の内部ディテール造形
-                    if (fit === 'katahiraki' || fit === 'hiraki') {
-                        // 【片開きドア / 玄関ドア：上下(dir)×左右(dirX)の4方向完全対応】
-                        // 1枚のフル幅ドアパネル＋約10°の微開角度（Depthでも開き戸の立体陰影が出る）＋レバーハンドル（玄関ドアは大型バーハンドル＋縦採光スリット）
-                        const leafW = innerW * 0.98;
-                        const leafThick = isGenkan ? 0.052 : 0.044;
-                        const swingAngle = 0.16 * dir; // 約9度微開で立体エッジを付与
-                        const hingeX = (dirX > 0) ? (-innerW / 2) : (innerW / 2);
-                        const halfW = leafW / 2;
-                        const cx = hingeX + dirX * Math.cos(swingAngle) * halfW;
-                        const cz = Math.sin(swingAngle) * halfW;
-                        const rotY = -swingAngle * dirX;
-                        addOpPart(leafW, innerH * 0.99, leafThick, panelMat, cx, 0, cz, rotY, 'swing_leaf');
-
-                        // 玄関ドアの場合は縦長採光ガラススリットを追加
-                        if (isGenkan) {
-                            const slitDist = leafW * 0.66;
-                            const sx = hingeX + dirX * Math.cos(swingAngle) * slitDist;
-                            const sz = Math.sin(swingAngle) * slitDist;
-                            addOpPart(0.085, innerH * 0.66, leafThick + 0.008, matGlass, sx, 0.06, sz, rotY, 'genkan_door_slit');
+                        // 1. 四方外枠（上枠＝鴨居、下枠＝敷居/窓台、左右縦枠）
+                        addOpPart(wM, fBar, fThick, frameMat, 0, hM / 2 - fBar / 2, 0, 0, 'top_frame');
+                        if (isWin || isGenkan) {
+                            addOpPart(wM, fBar * 0.85, fThick + 0.012, frameMat, 0, -hM / 2 + fBar * 0.42, 0, 0, 'bottom_sill');
                         }
+                        addOpPart(fBar, hM, fThick, frameMat, -wM / 2 + fBar / 2, 0, 0, 0, 'left_jamb');
+                        addOpPart(fBar, hM, fThick, frameMat, wM / 2 - fBar / 2, 0, 0, 0, 'right_jamb');
 
-                        // ハンドル（戸先側：玄関ドアは大型縦バーハンドル、室内ドアはレバーハンドル）
-                        const hDist = leafW * 0.86;
-                        const hx = hingeX + dirX * Math.cos(swingAngle) * hDist;
-                        const hz = Math.sin(swingAngle) * hDist;
-                        if (isGenkan) {
-                            addOpPart(0.036, Math.min(0.48, innerH * 0.26), leafThick + 0.085, matDoorHandle, hx, -0.04, hz, rotY, 'genkan_bar_handle');
+                        // 2. 建具・サッシ種類別の内部ディテール造形
+                        if (fit === 'katahiraki' || fit === 'hiraki') {
+                            // 【片開きドア / 玄関ドア：上下(dir)×左右(dirX)の4方向完全対応】
+                            // 1枚のフル幅ドアパネル＋約10°の微開角度（Depthでも開き戸の立体陰影が出る）＋レバーハンドル（玄関ドアは大型バーハンドル＋縦採光スリット）
+                            const leafW = innerW * 0.98;
+                            const leafThick = isGenkan ? 0.052 : 0.044;
+                            const swingAngle = 0.16 * dir; // 約9度微開で立体エッジを付与
+                            const hingeX = (dirX > 0) ? (-innerW / 2) : (innerW / 2);
+                            const halfW = leafW / 2;
+                            const cx = hingeX + dirX * Math.cos(swingAngle) * halfW;
+                            const cz = Math.sin(swingAngle) * halfW;
+                            const rotY = -swingAngle * dirX;
+                            addOpPart(leafW, innerH * 0.99, leafThick, panelMat, cx, 0, cz, rotY, 'swing_leaf');
+
+                            // 玄関ドアの場合は縦長採光ガラススリットを追加
+                            if (isGenkan) {
+                                const slitDist = leafW * 0.66;
+                                const sx = hingeX + dirX * Math.cos(swingAngle) * slitDist;
+                                const sz = Math.sin(swingAngle) * slitDist;
+                                addOpPart(0.085, innerH * 0.66, leafThick + 0.008, matGlass, sx, 0.06, sz, rotY, 'genkan_door_slit');
+                            }
+
+                            // ハンドル（戸先側：玄関ドアは大型縦バーハンドル、室内ドアはレバーハンドル）
+                            const hDist = leafW * 0.86;
+                            const hx = hingeX + dirX * Math.cos(swingAngle) * hDist;
+                            const hz = Math.sin(swingAngle) * hDist;
+                            if (isGenkan) {
+                                addOpPart(0.036, Math.min(0.48, innerH * 0.26), leafThick + 0.085, matDoorHandle, hx, -0.04, hz, rotY, 'genkan_bar_handle');
+                            } else {
+                                addOpPart(0.11, 0.032, leafThick + 0.075, matDoorHandle, hx, -0.04, hz, rotY, 'lever_handle');
+                            }
+                        } else if (fit === 'ryouhiraki') {
+                            // 【両開きドア】左右2枚の開き扉＋中央召合せ目地＋左右ツインハンドル
+                            const halfW = innerW * 0.49;
+                            const leafThick = 0.044;
+                            const swingAngle = 0.14 * dir;
+                            // 左扉
+                            addOpPart(halfW, innerH * 0.99, leafThick, panelMat, -innerW / 4, 0, Math.sin(swingAngle) * (halfW / 2), -swingAngle, 'double_swing_l');
+                            // 右扉
+                            addOpPart(halfW, innerH * 0.99, leafThick, panelMat, innerW / 4, 0, Math.sin(swingAngle) * (halfW / 2), swingAngle, 'double_swing_r');
+                            // 中央ツインハンドル
+                            addOpPart(0.05, 0.16, leafThick + 0.07, matDoorHandle, -0.045, -0.04, Math.sin(swingAngle) * halfW, 0, 'handle_l');
+                            addOpPart(0.05, 0.16, leafThick + 0.07, matDoorHandle, 0.045, -0.04, Math.sin(swingAngle) * halfW, 0, 'handle_r');
+                        } else if (fit === 'oyako') {
+                            // 【親子ドア】親扉(70%)＋子扉(30%)＋分割縦枠＋大型エントリーハンドル（dirXで親扉・子扉の左右入替対応）
+                            const mainW = innerW * 0.69;
+                            const subW = innerW * 0.29;
+                            const leafThick = 0.048;
+                            const mainX = dirX > 0 ? (-innerW / 2 + mainW / 2) : (innerW / 2 - mainW / 2);
+                            const subX = dirX > 0 ? (innerW / 2 - subW / 2) : (-innerW / 2 + subW / 2);
+                            const splitX = dirX > 0 ? (-innerW / 2 + mainW) : (innerW / 2 - mainW);
+                            addOpPart(mainW, innerH * 0.99, leafThick, panelMat, mainX, 0, 0.015 * dir, 0, 'oyako_main_leaf');
+                            addOpPart(subW, innerH * 0.99, leafThick, panelMat, subX, 0, -0.005 * dir, 0, 'oyako_sub_leaf');
+                            addOpPart(0.042, innerH, leafThick + 0.018, frameMat, splitX, 0, 0.01 * dir, 0, 'oyako_mullion');
+                            addOpPart(0.032, Math.min(0.42, innerH * 0.24), leafThick + 0.075, matDoorHandle, splitX - 0.09 * dirX, -0.04, 0.015 * dir, 0, 'oyako_handle');
+                        } else if (fit === 'oredo' || fit === 'closet') {
+                            // 【折れ戸 / クローゼット】くの字（V字）に手前へ折れ曲がった2枚（または4枚）の立体折れ戸パネル
+                            const foldPanels = (fit === 'closet' && wM >= 1.2) ? 4 : 2;
+                            const segW = innerW / foldPanels;
+                            const leafThick = 0.034;
+                            const foldAngle = 0.34 * dir; // 約20度のV字折れ角度で明確な凹凸を形成
+                            for (let i = 0; i < foldPanels; i++) {
+                                const isOdd = (i % 2 === 1);
+                                const ang = isOdd ? -foldAngle : foldAngle;
+                                const segCenterX = -innerW / 2 + segW * (i + 0.5);
+                                const zOut = Math.abs(Math.sin(foldAngle)) * (segW * 0.45) * dir;
+                                addOpPart(segW * 0.98, innerH * 0.98, leafThick, panelMat, segCenterX, 0, zOut, ang, `fold_leaf_${i}`);
+                            }
+                        } else if (fit === 'demado') {
+                            // 【出窓】外側へ320mm張り出したカウンター・屋根庇・正面＆左右ガラスサッシ
+                            const bayOut = 0.32 * (-dir);
+                            const bayW = wM * 0.96;
+                            addOpPart(bayW, 0.045, Math.abs(bayOut) + wallThick, frameMat, 0, -hM / 2 + 0.02, bayOut / 2, 0, 'bay_counter');
+                            addOpPart(bayW, 0.045, Math.abs(bayOut) + wallThick, frameMat, 0, hM / 2 - 0.02, bayOut / 2, 0, 'bay_roof');
+                            addOpPart(bayW - 0.06, innerH, 0.032, matGlass, 0, 0, bayOut, 0, 'bay_front_glass');
+                            addOpPart(0.038, innerH, 0.042, frameMat, 0, 0, bayOut, 0, 'bay_center_mullion');
+                            addOpPart(0.032, innerH, Math.abs(bayOut), matGlass, -bayW / 2 + 0.02, 0, bayOut / 2, 0, 'bay_left_glass');
+                            addOpPart(0.032, innerH, Math.abs(bayOut), matGlass, bayW / 2 - 0.02, 0, bayOut / 2, 0, 'bay_right_glass');
+                        } else if (fit === 'fix') {
+                            // 【FIX窓】中央縦桟のない1枚大判クリアガラス
+                            addOpPart(innerW, innerH, 0.028, matGlass, 0, 0, 0, 0, 'fix_glass');
+                        } else if (fit === 'agesage') {
+                            // 【上げ下げ窓】上下2段のサッシ＋中央の水平桟（Meeting Rail）
+                            const halfH = innerH * 0.52;
+                            addOpPart(innerW, halfH, 0.026, matGlass, 0, innerH * 0.24, 0.015, 0, 'agesage_upper');
+                            addOpPart(innerW, halfH, 0.026, matGlass, 0, -innerH * 0.24, -0.015, 0, 'agesage_lower');
+                            addOpPart(innerW, 0.044, fThick * 0.85, frameMat, 0, 0, 0, 0, 'agesage_horiz_rail');
+                        } else if (fit === 'tatesuberi' || fit === 'yokosuberi') {
+                            // 【縦滑り出し / 横滑り出し窓】少し開いたガラス障子＋サッシ枠
+                            const tiltY = (fit === 'tatesuberi') ? (0.20 * dir) : 0;
+                            const zOut = -0.04 * dir;
+                            addOpPart(innerW * 0.96, innerH * 0.96, 0.032, matGlass, 0, 0, zOut, tiltY, 'suberi_glass');
+                            addOpPart(innerW * 0.98, 0.036, 0.042, frameMat, 0, 0, zOut, tiltY, 'suberi_bar');
                         } else {
-                            addOpPart(0.11, 0.032, leafThick + 0.075, matDoorHandle, hx, -0.04, hz, rotY, 'lever_handle');
+                            // 【引き違い（標準サッシ窓・引き違い戸・玄関引違戸）】
+                            // 奥行き方向に前後オフセットした左右2枚の障子パネル＋中央の太い召合せ縦桟（Meeting Stile）
+                            const paneW = innerW * 0.52;
+                            const paneThick = isWin ? 0.028 : (isGenkan ? 0.046 : 0.038);
+                            // 左障子（手前トラック）
+                            addOpPart(paneW, innerH, paneThick, panelMat, -innerW * 0.24, 0, 0.022, 0, 'hikichigai_pane_l');
+                            // 右障子（奥トラック）
+                            addOpPart(paneW, innerH, paneThick, panelMat, innerW * 0.24, 0, -0.022, 0, 'hikichigai_pane_r');
+                            // 左障子・右障子の外周縦框および中央の召合せ縦桟（2枚引き違いであることを決定づける中央縦ライン）
+                            addOpPart(0.048, innerH, fThick * 0.90, frameMat, 0, 0, 0, 0, 'hikichigai_center_mullion');
+                            if (isGenkan) {
+                                // 玄関引違戸：和モダン/木目調の縦格子・採光スリットと左右の大型引手バーを付与
+                                addOpPart(0.08, innerH * 0.68, paneThick + 0.006, matGlass, -innerW * 0.24, 0.05, 0.022, 0, 'genkan_hikichigai_slit_l');
+                                addOpPart(0.08, innerH * 0.68, paneThick + 0.006, matGlass, innerW * 0.24, 0.05, -0.022, 0, 'genkan_hikichigai_slit_r');
+                                addOpPart(0.030, Math.min(0.38, innerH * 0.22), paneThick + 0.045, matDoorHandle, -innerW * 0.43, -0.04, 0.022, 0, 'genkan_hikichigai_handle_l');
+                                addOpPart(0.030, Math.min(0.38, innerH * 0.22), paneThick + 0.045, matDoorHandle, innerW * 0.43, -0.04, -0.022, 0, 'genkan_hikichigai_handle_r');
+                            } else if (!isWin) {
+                                // 室内引き違い戸の場合は左右両端に引手を追加
+                                addOpPart(0.022, 0.16, paneThick + 0.02, matDoorHandle, -innerW * 0.42, -0.04, 0.020, 0, 'hikichigai_handle_l');
+                                addOpPart(0.022, 0.16, paneThick + 0.02, matDoorHandle, innerW * 0.42, -0.04, -0.020, 0, 'hikichigai_handle_r');
+                            }
                         }
-                    } else if (fit === 'ryouhiraki') {
-                        // 【両開きドア】左右2枚の開き扉＋中央召合せ目地＋左右ツインハンドル
-                        const halfW = innerW * 0.49;
-                        const leafThick = 0.044;
-                        const swingAngle = 0.14 * dir;
-                        // 左扉
-                        addOpPart(halfW, innerH * 0.99, leafThick, panelMat, -innerW / 4, 0, Math.sin(swingAngle) * (halfW / 2), -swingAngle, 'double_swing_l');
-                        // 右扉
-                        addOpPart(halfW, innerH * 0.99, leafThick, panelMat, innerW / 4, 0, Math.sin(swingAngle) * (halfW / 2), swingAngle, 'double_swing_r');
-                        // 中央ツインハンドル
-                        addOpPart(0.05, 0.16, leafThick + 0.07, matDoorHandle, -0.045, -0.04, Math.sin(swingAngle) * halfW, 0, 'handle_l');
-                        addOpPart(0.05, 0.16, leafThick + 0.07, matDoorHandle, 0.045, -0.04, Math.sin(swingAngle) * halfW, 0, 'handle_r');
-                    } else if (fit === 'oyako') {
-                        // 【親子ドア】親扉(70%)＋子扉(30%)＋分割縦枠＋大型エントリーハンドル（dirXで親扉・子扉の左右入替対応）
-                        const mainW = innerW * 0.69;
-                        const subW = innerW * 0.29;
-                        const leafThick = 0.048;
-                        const mainX = dirX > 0 ? (-innerW / 2 + mainW / 2) : (innerW / 2 - mainW / 2);
-                        const subX = dirX > 0 ? (innerW / 2 - subW / 2) : (-innerW / 2 + subW / 2);
-                        const splitX = dirX > 0 ? (-innerW / 2 + mainW) : (innerW / 2 - mainW);
-                        addOpPart(mainW, innerH * 0.99, leafThick, panelMat, mainX, 0, 0.015 * dir, 0, 'oyako_main_leaf');
-                        addOpPart(subW, innerH * 0.99, leafThick, panelMat, subX, 0, -0.005 * dir, 0, 'oyako_sub_leaf');
-                        addOpPart(0.042, innerH, leafThick + 0.018, frameMat, splitX, 0, 0.01 * dir, 0, 'oyako_mullion');
-                        addOpPart(0.032, Math.min(0.42, innerH * 0.24), leafThick + 0.075, matDoorHandle, splitX - 0.09 * dirX, -0.04, 0.015 * dir, 0, 'oyako_handle');
-                    } else if (fit === 'oredo' || fit === 'closet') {
-                        // 【折れ戸 / クローゼット】くの字（V字）に手前へ折れ曲がった2枚（または4枚）の立体折れ戸パネル
-                        const foldPanels = (fit === 'closet' && wM >= 1.2) ? 4 : 2;
-                        const segW = innerW / foldPanels;
-                        const leafThick = 0.034;
-                        const foldAngle = 0.34 * dir; // 約20度のV字折れ角度で明確な凹凸を形成
-                        for (let i = 0; i < foldPanels; i++) {
-                            const isOdd = (i % 2 === 1);
-                            const ang = isOdd ? -foldAngle : foldAngle;
-                            const segCenterX = -innerW / 2 + segW * (i + 0.5);
-                            const zOut = Math.abs(Math.sin(foldAngle)) * (segW * 0.45) * dir;
-                            addOpPart(segW * 0.98, innerH * 0.98, leafThick, panelMat, segCenterX, 0, zOut, ang, `fold_leaf_${i}`);
-                        }
-                    } else if (fit === 'demado') {
-                        // 【出窓】外側へ320mm張り出したカウンター・屋根庇・正面＆左右ガラスサッシ
-                        const bayOut = 0.32 * (-dir);
-                        const bayW = wM * 0.96;
-                        addOpPart(bayW, 0.045, Math.abs(bayOut) + wallThick, frameMat, 0, -hM / 2 + 0.02, bayOut / 2, 0, 'bay_counter');
-                        addOpPart(bayW, 0.045, Math.abs(bayOut) + wallThick, frameMat, 0, hM / 2 - 0.02, bayOut / 2, 0, 'bay_roof');
-                        addOpPart(bayW - 0.06, innerH, 0.032, matGlass, 0, 0, bayOut, 0, 'bay_front_glass');
-                        addOpPart(0.038, innerH, 0.042, frameMat, 0, 0, bayOut, 0, 'bay_center_mullion');
-                        addOpPart(0.032, innerH, Math.abs(bayOut), matGlass, -bayW / 2 + 0.02, 0, bayOut / 2, 0, 'bay_left_glass');
-                        addOpPart(0.032, innerH, Math.abs(bayOut), matGlass, bayW / 2 - 0.02, 0, bayOut / 2, 0, 'bay_right_glass');
-                    } else if (fit === 'fix') {
-                        // 【FIX窓】中央縦桟のない1枚大判クリアガラス
-                        addOpPart(innerW, innerH, 0.028, matGlass, 0, 0, 0, 0, 'fix_glass');
-                    } else if (fit === 'agesage') {
-                        // 【上げ下げ窓】上下2段のサッシ＋中央の水平桟（Meeting Rail）
-                        const halfH = innerH * 0.52;
-                        addOpPart(innerW, halfH, 0.026, matGlass, 0, innerH * 0.24, 0.015, 0, 'agesage_upper');
-                        addOpPart(innerW, halfH, 0.026, matGlass, 0, -innerH * 0.24, -0.015, 0, 'agesage_lower');
-                        addOpPart(innerW, 0.044, fThick * 0.85, frameMat, 0, 0, 0, 0, 'agesage_horiz_rail');
-                    } else if (fit === 'tatesuberi' || fit === 'yokosuberi') {
-                        // 【縦滑り出し / 横滑り出し窓】少し開いたガラス障子＋サッシ枠
-                        const tiltY = (fit === 'tatesuberi') ? (0.20 * dir) : 0;
-                        const zOut = -0.04 * dir;
-                        addOpPart(innerW * 0.96, innerH * 0.96, 0.032, matGlass, 0, 0, zOut, tiltY, 'suberi_glass');
-                        addOpPart(innerW * 0.98, 0.036, 0.042, frameMat, 0, 0, zOut, tiltY, 'suberi_bar');
-                    } else {
-                        // 【引き違い（標準サッシ窓・引き違い戸・玄関引違戸）】
-                        // 奥行き方向に前後オフセットした左右2枚の障子パネル＋中央の太い召合せ縦桟（Meeting Stile）
-                        const paneW = innerW * 0.52;
-                        const paneThick = isWin ? 0.028 : (isGenkan ? 0.046 : 0.038);
-                        // 左障子（手前トラック）
-                        addOpPart(paneW, innerH, paneThick, panelMat, -innerW * 0.24, 0, 0.022, 0, 'hikichigai_pane_l');
-                        // 右障子（奥トラック）
-                        addOpPart(paneW, innerH, paneThick, panelMat, innerW * 0.24, 0, -0.022, 0, 'hikichigai_pane_r');
-                        // 左障子・右障子の外周縦框および中央の召合せ縦桟（2枚引き違いであることを決定づける中央縦ライン）
-                        addOpPart(0.048, innerH, fThick * 0.90, frameMat, 0, 0, 0, 0, 'hikichigai_center_mullion');
-                        if (isGenkan) {
-                            // 玄関引違戸：和モダン/木目調の縦格子・採光スリットと左右の大型引手バーを付与
-                            addOpPart(0.08, innerH * 0.68, paneThick + 0.006, matGlass, -innerW * 0.24, 0.05, 0.022, 0, 'genkan_hikichigai_slit_l');
-                            addOpPart(0.08, innerH * 0.68, paneThick + 0.006, matGlass, innerW * 0.24, 0.05, -0.022, 0, 'genkan_hikichigai_slit_r');
-                            addOpPart(0.030, Math.min(0.38, innerH * 0.22), paneThick + 0.045, matDoorHandle, -innerW * 0.43, -0.04, 0.022, 0, 'genkan_hikichigai_handle_l');
-                            addOpPart(0.030, Math.min(0.38, innerH * 0.22), paneThick + 0.045, matDoorHandle, innerW * 0.43, -0.04, -0.022, 0, 'genkan_hikichigai_handle_r');
-                        } else if (!isWin) {
-                            // 室内引き違い戸の場合は左右両端に引手を追加
-                            addOpPart(0.022, 0.16, paneThick + 0.02, matDoorHandle, -innerW * 0.42, -0.04, 0.020, 0, 'hikichigai_handle_l');
-                            addOpPart(0.022, 0.16, paneThick + 0.02, matDoorHandle, innerW * 0.42, -0.04, -0.020, 0, 'hikichigai_handle_r');
-                        }
-                    }
                     }
 
                     buildingGroup.add(opGroup);
@@ -1752,7 +1787,17 @@
                 });
 
                 // 6. 階段（ボックス階段 / オープン階段 / 手すり設定対応）
+                // ※「2階のみ」表示等で元の階がfloorsToBuildに含まれない場合は、複写階段(linkedFromStairId)でも階段室下から登る階段を3D表示する
                 (flData.stairs || []).forEach(st => {
+                    if (!st) return;
+                    if (st.no3DOutput || st.hide3D) {
+                        const srcFl = st.linkedFromFloor;
+                        if (srcFl && !floorsToBuild.includes(srcFl)) {
+                            const clonedSt = Object.assign({}, st, { no3DOutput: false, hide3D: false });
+                            renderStair3D(clonedSt, floorTopY - (wallHeight + slabHeight), wallHeight, slabHeight, scaleP);
+                        }
+                        return;
+                    }
                     renderStair3D(st, floorTopY, wallHeight, slabHeight, scaleP);
                 });
             });

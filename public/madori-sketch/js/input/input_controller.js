@@ -950,9 +950,24 @@ canvas2d.addEventListener('pointerdown', (e) => {
         'tenjo': 'TENJO'
     };
     if (spaceToolMap[state.activeTool]) {
+        const targetRoomType = spaceToolMap[state.activeTool];
+        if (state.roomDrawShape === 'polygon') {
+            if (!Array.isArray(state.roomPolyPoints)) state.roomPolyPoints = [];
+            const pts = state.roomPolyPoints;
+            if (pts.length >= 3 && Math.hypot(pts[0].x - snappedX, pts[0].y - snappedY) < 0.35) {
+                finishRoomPolygon(targetRoomType);
+                return;
+            }
+            pts.push({ x: snappedX, y: snappedY });
+            const rtLabel = (ROOM_TYPES[targetRoomType] && ROOM_TYPES[targetRoomType].label) || '部屋';
+            showToast(`${rtLabel}の頂点 ${pts.length} 点目を追加（始点タップまたは「✔ 確定」で作成）`);
+            if (typeof renderSubToolbar === 'function') renderSubToolbar();
+            request2DRedraw();
+            return;
+        }
         state.dragAction = {
             type: 'room',
-            roomType: spaceToolMap[state.activeTool],
+            roomType: targetRoomType,
             startX: snappedX,
             startY: snappedY,
             curX: snappedX,
@@ -3896,6 +3911,120 @@ if (typeof window !== 'undefined') {
     window.placeStairPreset = placeStairPreset;
     window.placeStairPresetAt = placeStairPresetAt;
 /**
+ * 既存壁の端点が近傍(0.08単位以内)にあればぴったり吸着し、微小ギャップによる閉ループ切断を防止する
+ */
+function snapPointToExistingWallEndpoint(fl, x, y, radius = 0.08) {
+    if (!fl || !Array.isArray(fl.walls)) return { x, y };
+    let best = { x, y };
+    let bestDist = radius;
+    fl.walls.forEach(w => {
+        if (!w) return;
+        const d1 = Math.hypot(w.x1 - x, w.y1 - y);
+        if (d1 < bestDist) {
+            bestDist = d1;
+            best = { x: w.x1, y: w.y1 };
+        }
+        const d2 = Math.hypot(w.x2 - x, w.y2 - y);
+        if (d2 < bestDist) {
+            bestDist = d2;
+            best = { x: w.x2, y: w.y2 };
+        }
+    });
+    return best;
+}
+
+/**
+ * 多角形部屋・多角形階段室の確定作成
+ */
+function finishRoomPolygon(explicitType) {
+    const fl = state.floors[state.currentFloor];
+    const pts = state.roomPolyPoints || [];
+    if (!fl || pts.length < 3) {
+        showToast('多角形を作成するには3点以上の頂点が必要です');
+        return;
+    }
+    const spaceToolMap = {
+        'room': state.subRoomType || 'LDK',
+        'fukinuke': 'VOID',
+        'doma': 'DOMA',
+        'koagari': 'KOAGARI',
+        'tatami': 'TATAMI',
+        'nakaniwa': 'NAKANIWA',
+        'balcony': 'BALCONY',
+        'tenjo': 'TENJO'
+    };
+    const rType = explicitType || spaceToolMap[state.activeTool] || state.subRoomType || 'STAIR';
+    const rSpec = ROOM_TYPES[rType] || ROOM_TYPES.LDK;
+    const xs = pts.map(p => p.x);
+    const ys = pts.map(p => p.y);
+    const minX = Math.min(...xs), minY = Math.min(...ys);
+    const maxX = Math.max(...xs), maxY = Math.max(...ys);
+
+    // 多角形面積（単位²）
+    let sArea = 0;
+    for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        sArea += a.x * b.y - b.x * a.y;
+    }
+    const areaP2 = Math.abs(sArea) * 0.5;
+    if (areaP2 < 0.05) {
+        showToast('面積が小さすぎるため作成できません');
+        return;
+    }
+    const pitchM = (state.modulePitch || 910) / 1000;
+    const areaM2 = +(areaP2 * pitchM * pitchM).toFixed(2);
+    const tsubo = +(areaM2 / 3.305785).toFixed(2);
+    const jyo = +(areaP2 / 2).toFixed(1);
+    const centroid = (window.RoomDetector && typeof window.RoomDetector.computePolygonCentroid === 'function')
+        ? window.RoomDetector.computePolygonCentroid(pts)
+        : { x: +(xs.reduce((a, b) => a + b, 0) / pts.length).toFixed(2), y: +(ys.reduce((a, b) => a + b, 0) / pts.length).toFixed(2) };
+
+    const newRoom = {
+        id: uid(),
+        kind: 'room',
+        type: rType,
+        name: rSpec.label,
+        customName: rSpec.label,
+        isAutoDetected: false,
+        points: pts.map(p => ({ x: p.x, y: p.y })),
+        x: minX,
+        y: minY,
+        w: +(maxX - minX).toFixed(3),
+        h: +(maxY - minY).toFixed(3),
+        centroid: centroid,
+        areaM2: areaM2,
+        tsubo: tsubo,
+        jo: jyo,
+        jyo: jyo,
+        excludeFloorArea: ['BALCONY', 'PORCH', 'VOID', 'NAKANIWA', 'TENJO'].includes(rType)
+    };
+    fl.rooms.push(newRoom);
+    state.roomPolyPoints = [];
+    state.selectedItem = { kind: 'room', id: newRoom.id, floor: state.currentFloor };
+    saveHistorySnapshot();
+    if (typeof renderSubToolbar === 'function') renderSubToolbar();
+    if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
+    if (typeof rebuild3DScene === 'function') rebuild3DScene();
+    if (typeof updateAllMetricsAnd3D === 'function') updateAllMetricsAnd3D();
+    request2DRedraw();
+    showToast(`⬠ 多角形 ${newRoom.customName} (${jyo}帖) を作成しました`);
+}
+
+function undoRoomPolyPoint() {
+    if (Array.isArray(state.roomPolyPoints) && state.roomPolyPoints.length > 0) {
+        state.roomPolyPoints.pop();
+        if (typeof renderSubToolbar === 'function') renderSubToolbar();
+        request2DRedraw();
+    }
+}
+
+function cancelRoomPoly() {
+    state.roomPolyPoints = [];
+    if (typeof renderSubToolbar === 'function') renderSubToolbar();
+    request2DRedraw();
+}
+
+/**
  * 始点(x1,y1)〜終点(x2,y2)を結ぶ円弧ポリライン頂点列を生成（1/4円90°R・半円180°・ゆるやか60°R）
  */
 function buildWallArcPoints(x1, y1, x2, y2, preset, flip) {
@@ -3953,6 +4082,10 @@ function buildWallArcPoints(x1, y1, x2, y2, preset, flip) {
  * 直交・斜め・円弧(R)壁の確定処理（円弧は複数セグメントを一括追加し、履歴・自動部屋認識は1回に集約）
  */
 function commitWallDrawSegmentOrArc(fl, wType, x1, y1, x2, y2) {
+    const p1Snapped = snapPointToExistingWallEndpoint(fl, x1, y1);
+    const p2Snapped = snapPointToExistingWallEndpoint(fl, x2, y2);
+    x1 = p1Snapped.x; y1 = p1Snapped.y;
+    x2 = p2Snapped.x; y2 = p2Snapped.y;
     let initH = (state.subWallHeights && state.subWallHeights[wType]) || 2450;
     if (!state.subWallHeights || !state.subWallHeights[wType]) {
         if (wType === 'koshikabe') initH = 1000;
@@ -4005,6 +4138,9 @@ function commitWallDrawSegmentOrArc(fl, wType, x1, y1, x2, y2) {
 if (typeof window !== 'undefined') {
     window.buildWallArcPoints = buildWallArcPoints;
     window.commitWallDrawSegmentOrArc = commitWallDrawSegmentOrArc;
+    window.finishRoomPolygon = finishRoomPolygon;
+    window.undoRoomPolyPoint = undoRoomPolyPoint;
+    window.cancelRoomPoly = cancelRoomPoly;
 }
 
     window.updateStairProp = updateStairProp;

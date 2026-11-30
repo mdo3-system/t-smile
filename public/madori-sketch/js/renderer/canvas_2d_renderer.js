@@ -179,6 +179,11 @@ function draw2DCanvas() {
         drawPolyPillarPreview2D();
     }
 
+    // 9b. 多角形部屋・階段室の作図中プレビュー
+    if (state.roomDrawShape === 'polygon' && Array.isArray(state.roomPolyPoints) && state.roomPolyPoints.length > 0) {
+        drawRoomPolyPreview2D();
+    }
+
     // 10. 壁作図中プレビュー
     if (state.activeTool === 'wall' && state.wallClickStart) {
         drawWallActivePreview2D();
@@ -1603,9 +1608,15 @@ function computeRoomStairOverlapInfo(rm, st, fl = null) {
         });
     }
 
-    // 同階に明示的な「階段室(STAIR) / 吹抜(VOID)」部屋（面積0.5P²以上）が存在するかチェック
+    // 同階に明示的な「階段室(STAIR) / 吹抜(VOID)」部屋（面積0.2P²以上）が存在するかチェック
     const explicitOpenRooms = (!isRaisedStorage && floorObj && Array.isArray(floorObj.rooms))
-        ? floorObj.rooms.filter(or => or && or !== rm && isStairOpenRoom(or) && ((or.w || 0) * (or.h || 0) >= 0.5))
+        ? floorObj.rooms.filter(or => {
+            if (!or || or === rm || !isStairOpenRoom(or)) return false;
+            const areaP2 = (Array.isArray(or.points) && or.points.length >= 3 && window.RoomDetector && typeof window.RoomDetector.computeSignedPolygonArea === 'function')
+                ? Math.abs(window.RoomDetector.computeSignedPolygonArea(or.points))
+                : ((or.w || 0) * (or.h || 0));
+            return areaP2 >= 0.2;
+        })
         : [];
 
     const isInsideExplicitOpenRoom = (cx, cy) => {
@@ -1660,13 +1671,12 @@ function computeRoomStairOverlapInfo(rm, st, fl = null) {
             const xEnd = Math.min(ix1, x + stepX);
             const cx = (x + xEnd) * 0.5;
             let inside = isInsideRm(cx, cy);
-            if (inside && applyStairwellSubtraction) {
+            // 明示的な階段室(STAIR)・吹抜(VOID)エリアは、壁の見切り位置(sCutFromWalls)の有無にかかわらず最優先で開口（マスク除外）して階段を表示する
+            if (inside && explicitOpenRooms.length > 0 && isInsideExplicitOpenRoom(cx, cy)) {
+                inside = false;
+            } else if (inside && applyStairwellSubtraction && sCutFromWalls !== null) {
                 const sFromEntry = (cx - entryWX) * dIn.x + (cy - entryWY) * dIn.y;
-                if (sCutFromWalls !== null) {
-                    if (sFromEntry > sCutFromWalls + 1e-4) inside = false;
-                } else if (explicitOpenRooms.length > 0) {
-                    if (isInsideExplicitOpenRoom(cx, cy)) inside = false;
-                }
+                if (sFromEntry > sCutFromWalls + 1e-4) inside = false;
             }
             if (inside) {
                 insideArea += (xEnd - x) * hCell;
@@ -3147,6 +3157,40 @@ function drawPolyPillarPreview2D() {
         ctx.beginPath();
         ctx.arc(sp.x, sp.y, 4, 0, Math.PI * 2);
         ctx.fillStyle = '#ef4444';
+        ctx.fill();
+    });
+    ctx.restore();
+}
+
+function drawRoomPolyPreview2D() {
+    const pts = state.roomPolyPoints || [];
+    if (pts.length === 0) return;
+    ctx.save();
+    ctx.strokeStyle = '#d97706';
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.20)';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    const p0 = worldPToScreen(pts[0].x, pts[0].y);
+    ctx.moveTo(p0.x, p0.y);
+    for (let i = 1; i < pts.length; i++) {
+        const pt = worldPToScreen(pts[i].x, pts[i].y);
+        ctx.lineTo(pt.x, pt.y);
+    }
+    if (state.lastHoverWorld) {
+        const ph = worldPToScreen(state.lastHoverWorld.x, state.lastHoverWorld.y);
+        ctx.lineTo(ph.x, ph.y);
+    }
+    if (pts.length >= 2) ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+    pts.forEach((pt, idx) => {
+        const sp = worldPToScreen(pt.x, pt.y);
+        ctx.fillStyle = idx === 0 ? '#10b981' : '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, idx === 0 ? 6 : 4, 0, Math.PI * 2);
         ctx.fill();
     });
     ctx.restore();

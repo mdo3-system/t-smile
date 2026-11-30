@@ -47,17 +47,72 @@
         return Math.abs(dTotal - (d1 + d2)) < EPSILON && d1 > EPSILON && d2 > EPSILON;
     }
 
+    function clusterWallEndpoints(walls, snapRadius) {
+        const cloned = walls.map(w => Object.assign({}, w));
+        const pts = [];
+        cloned.forEach((w, idx) => {
+            pts.push({ idx, end: 1, x: w.x1, y: w.y1 });
+            pts.push({ idx, end: 2, x: w.x2, y: w.y2 });
+        });
+        const parent = pts.map((_, i) => i);
+        const find = (i) => {
+            while (parent[i] !== i) {
+                parent[i] = parent[parent[i]];
+                i = parent[i];
+            }
+            return i;
+        };
+        const unite = (a, b) => {
+            const ra = find(a), rb = find(b);
+            if (ra !== rb) parent[rb] = ra;
+        };
+        for (let i = 0; i < pts.length; i++) {
+            for (let j = i + 1; j < pts.length; j++) {
+                if (dist(pts[i], pts[j]) <= snapRadius) {
+                    unite(i, j);
+                }
+            }
+        }
+        const groups = new Map();
+        pts.forEach((p, i) => {
+            const r = find(i);
+            if (!groups.has(r)) groups.set(r, []);
+            groups.get(r).push(p);
+        });
+        groups.forEach(members => {
+            if (members.length <= 1) return;
+            // 0.25/0.5モジュールのきれいな座標があればそれを優先代表点にし、なければ平均値を使う
+            let rep = members.find(m => Math.abs(m.x * 4 - Math.round(m.x * 4)) < 1e-3 && Math.abs(m.y * 4 - Math.round(m.y * 4)) < 1e-3);
+            if (!rep) {
+                const ax = members.reduce((s, m) => s + m.x, 0) / members.length;
+                const ay = members.reduce((s, m) => s + m.y, 0) / members.length;
+                rep = { x: +ax.toFixed(3), y: +ay.toFixed(3) };
+            }
+            members.forEach(m => {
+                if (m.end === 1) {
+                    cloned[m.idx].x1 = rep.x;
+                    cloned[m.idx].y1 = rep.y;
+                } else {
+                    cloned[m.idx].x2 = rep.x;
+                    cloned[m.idx].y2 = rep.y;
+                }
+            });
+        });
+        return cloned;
+    }
+
     function subdivideWallSegments(walls) {
+        const clusteredWalls = clusterWallEndpoints(walls, 0.08);
         const allPoints = [];
-        walls.forEach(w => {
+        clusteredWalls.forEach(w => {
             allPoints.push({ x: w.x1, y: w.y1 });
             allPoints.push({ x: w.x2, y: w.y2 });
         });
 
-        for (let i = 0; i < walls.length; i++) {
-            for (let j = i + 1; j < walls.length; j++) {
-                const w1 = walls[i];
-                const w2 = walls[j];
+        for (let i = 0; i < clusteredWalls.length; i++) {
+            for (let j = i + 1; j < clusteredWalls.length; j++) {
+                const w1 = clusteredWalls[i];
+                const w2 = clusteredWalls[j];
                 const inter = findSegmentIntersection(
                     { x: w1.x1, y: w1.y1 }, { x: w1.x2, y: w1.y2 },
                     { x: w2.x1, y: w2.y1 }, { x: w2.x2, y: w2.y2 }
@@ -68,7 +123,7 @@
 
         const subSegments = [];
 
-        walls.forEach(w => {
+        clusteredWalls.forEach(w => {
             const p1 = { x: w.x1, y: w.y1 };
             const p2 = { x: w.x2, y: w.y2 };
             const splitPts = [p1, p2];
@@ -92,7 +147,8 @@
                         y1: sa.y,
                         x2: sb.x,
                         y2: sb.y,
-                        type: w.type || 'interior'
+                        type: w.type || 'interior',
+                        wallType: w.wallType || 'wall'
                     });
                 }
             }
@@ -194,8 +250,8 @@
             const a12 = Math.atan2(n2.y - n1.y, n2.x - n1.x);
             const a21 = Math.atan2(n1.y - n2.y, n1.x - n2.x);
 
-            if (!n1.neighbors.some(nb => nb.node.id === n2.id)) n1.neighbors.push({ node: n2, angle: a12 });
-            if (!n2.neighbors.some(nb => nb.node.id === n1.id)) n2.neighbors.push({ node: n1, angle: a21 });
+            if (!n1.neighbors.some(nb => nb.node.id === n2.id)) n1.neighbors.push({ node: n2, angle: a12, wallType: seg.wallType || 'wall' });
+            if (!n2.neighbors.some(nb => nb.node.id === n1.id)) n2.neighbors.push({ node: n1, angle: a21, wallType: seg.wallType || 'wall' });
         });
 
         const visitedEdges = new Set();
@@ -207,6 +263,7 @@
                 if (visitedEdges.has(startEdgeKey)) return;
 
                 const loop = [u];
+                const edgeWallTypes = [nb.wallType || 'wall'];
                 let prev = u;
                 let curr = nb.node;
                 visitedEdges.add(startEdgeKey);
@@ -214,7 +271,7 @@
                 let isClosed = false;
                 let step = 0;
 
-                while (step < 60) {
+                while (step < 200) {
                     step++;
                     loop.push(curr);
 
@@ -239,6 +296,7 @@
 
                     const nextEdgeKey = `${curr.id}->${bestNb.node.id}`;
                     visitedEdges.add(nextEdgeKey);
+                    edgeWallTypes.push(bestNb.wallType || 'wall');
                     prev = curr;
                     curr = bestNb.node;
                 }
@@ -250,7 +308,17 @@
                     // キャンバス系(Y下向き)では内部面は signedArea < 0 (時計回り)
                     // 面積の絶対値が 0.3マス以上
                     if (signedArea < -0.3) {
-                        candidateFaces.push({ pts: pts, absArea: Math.abs(signedArea) });
+                        let koshikabeLen = 0;
+                        let totalEdgeLen = 0;
+                        for (let ei = 0; ei < pts.length; ei++) {
+                            const pa = pts[ei];
+                            const pb = pts[(ei + 1) % pts.length];
+                            const elen = Math.hypot(pb.x - pa.x, pb.y - pa.y);
+                            totalEdgeLen += elen;
+                            if (edgeWallTypes[ei] === 'koshikabe') koshikabeLen += elen;
+                        }
+                        const isKoshikabeDominant = totalEdgeLen > 0 && (koshikabeLen / totalEdgeLen) >= 0.5;
+                        candidateFaces.push({ pts: pts, absArea: Math.abs(signedArea), isKoshikabeDominant });
                     }
                 }
             });
@@ -312,11 +380,21 @@
                 }
             }
 
-            const roomType = (matchedExisting && matchedExisting.type) || 'OTHER';
-            const roomName = (matchedExisting && matchedExisting.name) || '';
-            const customName = (matchedExisting && matchedExisting.customName) || '';
-            const color2d = (matchedExisting && matchedExisting.color2d) || 'rgba(226, 232, 240, 0.65)';
-            const color3d = (matchedExisting && matchedExisting.color3d) || '#f1f5f9';
+            let roomType = (matchedExisting && matchedExisting.type) || 'OTHER';
+            let roomName = (matchedExisting && matchedExisting.name) || '';
+            let customName = (matchedExisting && matchedExisting.customName) || '';
+            let color2d = (matchedExisting && matchedExisting.color2d) || 'rgba(226, 232, 240, 0.65)';
+            let color3d = (matchedExisting && matchedExisting.color3d) || '#f1f5f9';
+
+            // 腰壁(koshikabe)が過半数を占める未命名ループは自動的にバルコニーとして認識（2D/3D表示・延床除外）
+            const isUnnamedOther = (!matchedExisting || (roomType === 'OTHER' && !roomName && !customName));
+            if (face.isKoshikabeDominant && isUnnamedOther) {
+                roomType = 'BALCONY';
+                roomName = 'バルコニー';
+                customName = 'バルコニー';
+                color2d = 'rgba(224, 242, 254, 0.45)';
+                color3d = '#bae6fd';
+            }
 
             const roomObj = {
                 id: (matchedExisting && matchedExisting.id) || ('room_' + Math.random().toString(36).substr(2, 9)),
@@ -339,6 +417,8 @@
             if (customName) roomObj.customName = customName;
             if (matchedExisting && typeof matchedExisting.excludeFloorArea === 'boolean') {
                 roomObj.excludeFloorArea = matchedExisting.excludeFloorArea;
+            } else if (roomType === 'BALCONY') {
+                roomObj.excludeFloorArea = true;
             }
             return roomObj;
         });
