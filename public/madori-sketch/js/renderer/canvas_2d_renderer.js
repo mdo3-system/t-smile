@@ -3156,9 +3156,10 @@ function drawWallActivePreview2D() {
     const hoverPt = (state.dragAction && state.dragAction.type === 'wall')
         ? { x: state.dragAction.curX, y: state.dragAction.curY }
         : (state.lastHoverWorld || state.wallClickStart);
+    const drawShape = state.wallDrawShape || (state.diagonalWallMode ? 'diagonal' : 'ortho');
     const dx = Math.abs(hoverPt.x - state.wallClickStart.x);
     const dy = Math.abs(hoverPt.y - state.wallClickStart.y);
-    const targetPt = state.diagonalWallMode
+    const targetPt = (drawShape === 'diagonal' || drawShape === 'arc')
         ? { x: hoverPt.x, y: hoverPt.y }
         : (dx >= dy
             ? { x: hoverPt.x, y: state.wallClickStart.y }
@@ -3168,29 +3169,79 @@ function drawWallActivePreview2D() {
     const p2 = worldPToScreen(targetPt.x, targetPt.y);
 
     ctx.save();
-    ctx.fillStyle = '#f59e0b';
+    ctx.fillStyle = drawShape === 'arc' ? '#10b981' : '#f59e0b';
     ctx.beginPath();
     ctx.arc(p1.x, p1.y, 5, 0, Math.PI * 2);
     ctx.fill();
 
     if (state.wallClickStart.x !== targetPt.x || state.wallClickStart.y !== targetPt.y) {
-        ctx.strokeStyle = '#f59e0b';
-        ctx.lineWidth = 6;
-        ctx.setLineDash([6, 4]);
-        ctx.beginPath();
-        ctx.moveTo(p1.x, p1.y);
-        ctx.lineTo(p2.x, p2.y);
-        ctx.stroke();
+        if (drawShape === 'arc' && typeof window.buildWallArcPoints === 'function') {
+            const arcInfo = window.buildWallArcPoints(
+                state.wallClickStart.x,
+                state.wallClickStart.y,
+                targetPt.x,
+                targetPt.y,
+                state.wallArcPreset || 'quarter',
+                !!state.wallArcFlip
+            );
+            const pts = arcInfo.points || [];
+            if (pts.length >= 2) {
+                ctx.strokeStyle = '#10b981';
+                ctx.lineWidth = 6;
+                ctx.setLineDash([7, 4]);
+                ctx.beginPath();
+                const s0 = worldPToScreen(pts[0].x, pts[0].y);
+                ctx.moveTo(s0.x, s0.y);
+                for (let i = 1; i < pts.length; i++) {
+                    const si = worldPToScreen(pts[i].x, pts[i].y);
+                    ctx.lineTo(si.x, si.y);
+                }
+                ctx.stroke();
 
-        const distP = Math.hypot(targetPt.x - state.wallClickStart.x, targetPt.y - state.wallClickStart.y);
-        const distMm = Math.round(distP * state.modulePitch);
-        const midX = (p1.x + p2.x) / 2;
-        const midY = (p1.y + p2.y) / 2;
-        ctx.setLineDash([]);
-        ctx.fillStyle = '#0f172a';
-        ctx.font = 'bold 11px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(`${distMm.toLocaleString()}mm`, midX, midY - 10);
+                // 各分割頂点ドット
+                ctx.setLineDash([]);
+                ctx.fillStyle = '#059669';
+                for (let i = 1; i < pts.length; i++) {
+                    const si = worldPToScreen(pts[i].x, pts[i].y);
+                    ctx.beginPath();
+                    ctx.arc(si.x, si.y, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // 中央頂点付近に半径Rと弧長を表示
+                const midPt = pts[Math.floor(pts.length / 2)];
+                const midS = worldPToScreen(midPt.x, midPt.y);
+                const rMm = Math.round(arcInfo.radiusP * state.modulePitch);
+                const arcMm = Math.round(arcInfo.arcLenP * state.modulePitch);
+                ctx.fillStyle = '#064e3b';
+                ctx.font = 'bold 11px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText(`R=${rMm.toLocaleString()}mm (弧${arcMm.toLocaleString()}mm)`, midS.x, midS.y - 12);
+            }
+        } else {
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 6;
+            ctx.setLineDash([6, 4]);
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.stroke();
+
+            const distP = Math.hypot(targetPt.x - state.wallClickStart.x, targetPt.y - state.wallClickStart.y);
+            const distMm = Math.round(distP * state.modulePitch);
+            const midX = (p1.x + p2.x) / 2;
+            const midY = (p1.y + p2.y) / 2;
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 11px monospace';
+            ctx.textAlign = 'center';
+            if (drawShape === 'diagonal') {
+                const deg = Math.round(Math.abs(Math.atan2(targetPt.y - state.wallClickStart.y, targetPt.x - state.wallClickStart.x) * 180 / Math.PI));
+                ctx.fillText(`${distMm.toLocaleString()}mm (${deg}°)`, midX, midY - 10);
+            } else {
+                ctx.fillText(`${distMm.toLocaleString()}mm`, midX, midY - 10);
+            }
+        }
     }
     ctx.restore();
 }

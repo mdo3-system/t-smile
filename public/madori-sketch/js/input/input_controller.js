@@ -1006,16 +1006,17 @@ canvas2d.addEventListener('pointerdown', (e) => {
         return;
     }
 
-    // 8. 壁4種ツール（壁 / たれ壁 / 腰壁 / 上り框 ＆ 斜め壁モード対応）
+    // 8. 壁4種ツール（壁 / たれ壁 / 腰壁 / 上り框 ＆ 直交・斜め・円弧(R)モード対応）
     if (state.activeTool === 'wall') {
         const wType = state.subWallType || 'wall';
+        const drawShape = state.wallDrawShape || (state.diagonalWallMode ? 'diagonal' : 'ortho');
         if (state.wallClickStart) {
             const x1 = state.wallClickStart.x;
             const y1 = state.wallClickStart.y;
             const dx = Math.abs(snappedX - x1);
             const dy = Math.abs(snappedY - y1);
             let x2, y2;
-            if (state.diagonalWallMode) {
+            if (drawShape === 'diagonal' || drawShape === 'arc') {
                 x2 = snappedX;
                 y2 = snappedY;
             } else {
@@ -1024,27 +1025,7 @@ canvas2d.addEventListener('pointerdown', (e) => {
             }
 
             if (x1 !== x2 || y1 !== y2) {
-                let initH = (state.subWallHeights && state.subWallHeights[wType]) || 2450;
-                if (!state.subWallHeights || !state.subWallHeights[wType]) {
-                    if (wType === 'koshikabe') initH = 1000;
-                    else if (wType === 'tarekabe') initH = 550;
-                    else if (wType === 'agarikamachi') initH = 180;
-                }
-                const newWall = {
-                    id: uid(),
-                    x1: x1,
-                    y1: y1,
-                    x2: x2,
-                    y2: y2,
-                    wallType: wType,
-                    heightMm: initH
-                };
-                const addedWall = addWallWithOverwritePriority(fl, newWall);
-                state.lastDrawnWallId = addedWall ? addedWall.id : newWall.id;
-                if (typeof triggerAutoRoomDetection === 'function') triggerAutoRoomDetection();
-                saveHistorySnapshot();
-                const wLabel = (Array.isArray(window.WALL_SUBTYPES) ? window.WALL_SUBTYPES.find(w => w.id === wType)?.label : null) || '壁';
-                showToast(`${wLabel}を作成しました`);
+                commitWallDrawSegmentOrArc(fl, wType, x1, y1, x2, y2);
             }
             state.wallClickStart = null;
             state.dragAction = null;
@@ -1812,7 +1793,8 @@ canvas2d.addEventListener('pointermove', (e) => {
         if (drag.curY === drag.startY) drag.curY += minSize;
         request2DRedraw();
     } else if (drag.type === 'wall') {
-        if (state.diagonalWallMode) {
+        const drawShape = state.wallDrawShape || (state.diagonalWallMode ? 'diagonal' : 'ortho');
+        if (drawShape === 'diagonal' || drawShape === 'arc') {
             drag.curX = snappedX;
             drag.curY = snappedY;
         } else {
@@ -2070,28 +2052,8 @@ canvas2d.addEventListener('pointerup', (e) => {
     } else if (drag.type === 'wall') {
         if (drag.startX !== drag.curX || drag.startY !== drag.curY) {
             const wType = drag.wallType || state.subWallType || 'wall';
-            let initH = (state.subWallHeights && state.subWallHeights[wType]) || 2450;
-            if (!state.subWallHeights || !state.subWallHeights[wType]) {
-                if (wType === 'koshikabe') initH = 1000;
-                else if (wType === 'tarekabe') initH = 550;
-                else if (wType === 'agarikamachi') initH = 180;
-            }
-            const newWall = {
-                id: uid(),
-                x1: drag.startX,
-                y1: drag.startY,
-                x2: drag.curX,
-                y2: drag.curY,
-                wallType: wType,
-                heightMm: initH
-            };
-            const addedWall = addWallWithOverwritePriority(fl, newWall);
-            state.lastDrawnWallId = addedWall ? addedWall.id : newWall.id;
+            commitWallDrawSegmentOrArc(fl, wType, drag.startX, drag.startY, drag.curX, drag.curY);
             state.wallClickStart = null;
-            if (typeof triggerAutoRoomDetection === 'function') triggerAutoRoomDetection();
-            saveHistorySnapshot();
-            const wLabel = (Array.isArray(window.WALL_SUBTYPES) ? window.WALL_SUBTYPES.find(w => w.id === wType)?.label : null) || '壁';
-            showToast(`${wLabel}を作成しました`);
             request2DRedraw();
         }
     } else if (drag.type === 'move_wall') {
@@ -3933,5 +3895,117 @@ if (typeof window !== 'undefined') {
     window.toggleStairDirection = toggleStairDirection;
     window.placeStairPreset = placeStairPreset;
     window.placeStairPresetAt = placeStairPresetAt;
+/**
+ * 始点(x1,y1)〜終点(x2,y2)を結ぶ円弧ポリライン頂点列を生成（1/4円90°R・半円180°・ゆるやか60°R）
+ */
+function buildWallArcPoints(x1, y1, x2, y2, preset, flip) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const L = Math.hypot(dx, dy);
+    if (L < 1e-4) {
+        return { points: [{ x: x1, y: y1 }, { x: x2, y: y2 }], radiusP: 0, arcLenP: 0, segments: 1 };
+    }
+    const spec = preset === 'semi'
+        ? { theta: Math.PI, segments: 12 }
+        : (preset === 'gentle'
+            ? { theta: Math.PI / 3, segments: 6 }
+            : { theta: Math.PI / 2, segments: 8 });
+    const half = spec.theta / 2;
+    const R = L / (2 * Math.sin(half));
+    const d = R * Math.cos(half);
+    const mx = (x1 + x2) / 2;
+    const my = (y1 + y2) / 2;
+    const nx = -dy / L;
+    const ny = dx / L;
+    const sign = flip ? -1 : 1;
+    const cx = mx - sign * d * nx;
+    const cy = my - sign * d * ny;
+
+    const a1 = Math.atan2(y1 - cy, x1 - cx);
+    let a2 = Math.atan2(y2 - cy, x2 - cx);
+    let da = a2 - a1;
+    // sign=+1（標準）は +N 方向へ膨らむ向き、sign=-1（反転）は -N 方向へ膨らむ向きに角度差を正規化
+    // chord方向 (dx,dy) に対して +N=(-dy,dx) は右手系(スクリーンY下向きで時計回り側)なので da の符号を合わせる
+    const midTestAngle = a1 + da / 2;
+    const testDot = ((cx + R * Math.cos(midTestAngle)) - mx) * (sign * nx) + ((cy + R * Math.sin(midTestAngle)) - my) * (sign * ny);
+    if (testDot < 0) {
+        da = da > 0 ? da - Math.PI * 2 : da + Math.PI * 2;
+    }
+
+    const pts = [];
+    for (let i = 0; i <= spec.segments; i++) {
+        if (i === 0) {
+            pts.push({ x: x1, y: y1 });
+        } else if (i === spec.segments) {
+            pts.push({ x: x2, y: y2 });
+        } else {
+            const ang = a1 + da * (i / spec.segments);
+            pts.push({
+                x: Math.round((cx + R * Math.cos(ang)) * 1000) / 1000,
+                y: Math.round((cy + R * Math.sin(ang)) * 1000) / 1000
+            });
+        }
+    }
+    return { points: pts, radiusP: R, arcLenP: R * spec.theta, segments: spec.segments };
+}
+
+/**
+ * 直交・斜め・円弧(R)壁の確定処理（円弧は複数セグメントを一括追加し、履歴・自動部屋認識は1回に集約）
+ */
+function commitWallDrawSegmentOrArc(fl, wType, x1, y1, x2, y2) {
+    let initH = (state.subWallHeights && state.subWallHeights[wType]) || 2450;
+    if (!state.subWallHeights || !state.subWallHeights[wType]) {
+        if (wType === 'koshikabe') initH = 1000;
+        else if (wType === 'tarekabe') initH = 550;
+        else if (wType === 'agarikamachi') initH = 180;
+    }
+    const drawShape = state.wallDrawShape || (state.diagonalWallMode ? 'diagonal' : 'ortho');
+    const wLabel = (Array.isArray(window.WALL_SUBTYPES) ? window.WALL_SUBTYPES.find(w => w.id === wType)?.label : null) || '壁';
+
+    if (drawShape === 'arc') {
+        const arcInfo = buildWallArcPoints(x1, y1, x2, y2, state.wallArcPreset || 'quarter', !!state.wallArcFlip);
+        const pts = arcInfo.points || [];
+        let lastAdded = null;
+        for (let i = 0; i < pts.length - 1; i++) {
+            const seg = {
+                id: uid(),
+                x1: pts[i].x,
+                y1: pts[i].y,
+                x2: pts[i + 1].x,
+                y2: pts[i + 1].y,
+                wallType: wType,
+                heightMm: initH
+            };
+            const added = addWallWithOverwritePriority(fl, seg);
+            lastAdded = added || seg;
+        }
+        if (lastAdded) state.lastDrawnWallId = lastAdded.id;
+        if (typeof triggerAutoRoomDetection === 'function') triggerAutoRoomDetection();
+        saveHistorySnapshot();
+        const rMm = Math.round(arcInfo.radiusP * (state.modulePitch || 910));
+        showToast(`⌒ 円弧${wLabel}（R=${rMm.toLocaleString()}mm・${arcInfo.segments}分割）を作成しました`);
+    } else {
+        const newWall = {
+            id: uid(),
+            x1: x1,
+            y1: y1,
+            x2: x2,
+            y2: y2,
+            wallType: wType,
+            heightMm: initH
+        };
+        const addedWall = addWallWithOverwritePriority(fl, newWall);
+        state.lastDrawnWallId = addedWall ? addedWall.id : newWall.id;
+        if (typeof triggerAutoRoomDetection === 'function') triggerAutoRoomDetection();
+        saveHistorySnapshot();
+        showToast(`${drawShape === 'diagonal' ? '📐 斜め' : ''}${wLabel}を作成しました`);
+    }
+}
+
+if (typeof window !== 'undefined') {
+    window.buildWallArcPoints = buildWallArcPoints;
+    window.commitWallDrawSegmentOrArc = commitWallDrawSegmentOrArc;
+}
+
     window.updateStairProp = updateStairProp;
 }

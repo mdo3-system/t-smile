@@ -200,7 +200,9 @@ function renderSubToolbar() {
     if (tool === 'wall') {
         const wSub = state.subWallType || 'wall';
         const names = { wall: '通常壁（外壁/内壁自動）', tarekabe: 'たれ壁（上部下がり壁・点線）', koshikabe: '腰壁（手すり壁・対面カウンター壁）', agarikamachi: '上り框（玄関段差）' };
-        const diagActive = !!state.diagonalWallMode;
+        const drawShape = state.wallDrawShape || (state.diagonalWallMode ? 'diagonal' : 'ortho');
+        const arcPreset = state.wallArcPreset || 'quarter';
+        const arcFlip = !!state.wallArcFlip;
         const defHeights = state.subWallHeights || { wall: 2450, koshikabe: 1000, tarekabe: 550, agarikamachi: 180 };
         const curH = defHeights[wSub] || (wSub === 'koshikabe' ? 1000 : (wSub === 'tarekabe' ? 550 : (wSub === 'agarikamachi' ? 180 : 2450)));
 
@@ -247,13 +249,35 @@ function renderSubToolbar() {
             `;
         }
 
+        let arcControlsHtml = '';
+        if (drawShape === 'arc') {
+            const arcPresets = [
+                { id: 'quarter', label: '1/4円(90°R)' },
+                { id: 'semi', label: '半円(180°)' },
+                { id: 'gentle', label: 'ゆるR(60°)' }
+            ];
+            const arcBtns = arcPresets.map(ap => {
+                const isAct = arcPreset === ap.id;
+                return `<button type="button" onpointerdown="event.preventDefault(); setWallArcPreset('${ap.id}')" onclick="setWallArcPreset('${ap.id}')" class="px-1.5 py-0.5 rounded text-[10px] font-bold border transition shrink-0 ${isAct ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow' : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-600'}">${ap.label}</button>`;
+            }).join('');
+            arcControlsHtml = `
+                <div class="inline-flex items-center gap-1 bg-emerald-950/50 border border-emerald-500/50 rounded-lg px-2 py-0.5 shrink-0">
+                    ${arcBtns}
+                    <button type="button" onpointerdown="event.preventDefault(); toggleWallArcFlip()" onclick="toggleWallArcFlip()" class="px-1.5 py-0.5 rounded text-[10px] font-bold border transition shrink-0 ${arcFlip ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 hover:bg-slate-700 text-emerald-200 border-emerald-500/50'}" title="円弧のふくらみ方向を反転します">⇄ ${arcFlip ? '反転中' : '向き反転'}</button>
+                </div>
+            `;
+        }
+
         container.innerHTML = `
             <span class="text-xs font-black text-amber-400 mr-1 shrink-0"><i class="fa-solid fa-pen-nib mr-1"></i>${names[wSub] || '壁'}:</span>
-            <button type="button" onclick="toggleDiagonalWallMode()" class="px-2 py-0.5 rounded text-[11px] font-bold border transition shrink-0 ${diagActive ? 'bg-amber-500 text-slate-950 border-amber-300 shadow' : 'bg-slate-800 text-slate-300 border-slate-600 hover:text-white'}" title="水平・垂直の直交スナップと、斜め壁（45°・自由角）作図を切り替えます">
-                <i class="fa-solid fa-slash mr-1"></i>${diagActive ? '📐 斜め壁ON' : '┼ 直交(水平/垂直)'}
-            </button>
+            <div class="inline-flex items-center rounded-lg overflow-hidden border border-slate-600 shrink-0">
+                <button type="button" id="btnWallShapeOrtho" onpointerdown="event.preventDefault(); setWallDrawShape('ortho')" onclick="setWallDrawShape('ortho')" class="px-2 py-0.5 text-[11px] font-bold transition ${drawShape === 'ortho' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:text-white'}" title="水平・垂直の直交スナップ作図">┼ 直交</button>
+                <button type="button" id="btnWallShapeDiagonal" onpointerdown="event.preventDefault(); setWallDrawShape('diagonal')" onclick="setWallDrawShape('diagonal')" class="px-2 py-0.5 text-[11px] font-bold border-l border-slate-600 transition ${drawShape === 'diagonal' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:text-white'}" title="45°・自由角の斜め壁作図">📐 斜め</button>
+                <button type="button" id="btnWallShapeArc" onpointerdown="event.preventDefault(); setWallDrawShape('arc')" onclick="setWallDrawShape('arc')" class="px-2 py-0.5 text-[11px] font-bold border-l border-slate-600 transition ${drawShape === 'arc' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:text-white'}" title="半円・1/4円Rなどの円弧壁作図（バルコニーR・曲線壁対応）">⌒ 円弧(R)</button>
+            </div>
+            ${arcControlsHtml}
             ${heightControlsHtml}
-            <span class="text-xs text-slate-200 shrink-0 hidden xl:inline">上書き作図で前の壁を自動更新 ／ 既存壁は「編集」で数値移動</span>
+            <span class="text-xs text-slate-200 shrink-0 hidden xl:inline">${drawShape === 'arc' ? '始点→終点をドラッグ（または2点タップ）で円弧壁を作成' : '上書き作図で前の壁を自動更新 ／ 既存壁は「編集」で数値移動'}</span>
             <button onclick="openManualModal()" class="ml-auto px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[11px] font-bold shrink-0">📖 使い方</button>
         `;
     } else if (tool === 'pillar') {
@@ -1858,11 +1882,42 @@ function toggleGuidesLock() {
 }
 window.toggleGuidesLock = toggleGuidesLock;
 
-function toggleDiagonalWallMode() {
-    state.diagonalWallMode = !state.diagonalWallMode;
+function setWallDrawShape(mode) {
+    const valid = ['ortho', 'diagonal', 'arc'].includes(mode) ? mode : 'ortho';
+    state.wallDrawShape = valid;
+    state.diagonalWallMode = (valid === 'diagonal');
     renderSubToolbar();
     request2DRedraw();
-    showToast(state.diagonalWallMode ? '📐 斜め壁モードON：自由な角度（45°スナップ対応）で壁を描画できます' : '┼ 直交壁モード：水平・垂直方向に自動スナップします');
+    const msgs = {
+        ortho: '┼ 直交壁モード：水平・垂直方向に自動スナップします',
+        diagonal: '📐 斜め壁モード：45°や自由な角度の斜め壁を描画できます',
+        arc: '⌒ 円弧(R)壁モード：始点→終点をドラッグ（または2点タップ）で半円・1/4円Rなどの曲線壁を描画できます'
+    };
+    showToast(msgs[valid]);
+}
+window.setWallDrawShape = setWallDrawShape;
+
+function setWallArcPreset(preset) {
+    const valid = ['quarter', 'semi', 'gentle'].includes(preset) ? preset : 'quarter';
+    state.wallArcPreset = valid;
+    renderSubToolbar();
+    request2DRedraw();
+    const labels = { quarter: '1/4円（90°Rコーナー）', semi: '半円（180°アーチ）', gentle: 'ゆるやかR（60°）' };
+    showToast(`⌒ 円弧形状を「${labels[valid]}」に設定しました`);
+}
+window.setWallArcPreset = setWallArcPreset;
+
+function toggleWallArcFlip() {
+    state.wallArcFlip = !state.wallArcFlip;
+    renderSubToolbar();
+    request2DRedraw();
+    showToast(state.wallArcFlip ? '⇄ 円弧のふくらみ方向を反転しました' : '⇄ 円弧のふくらみ方向を標準に戻しました');
+}
+window.toggleWallArcFlip = toggleWallArcFlip;
+
+function toggleDiagonalWallMode() {
+    const next = (state.wallDrawShape === 'diagonal') ? 'ortho' : 'diagonal';
+    setWallDrawShape(next);
 }
 window.toggleDiagonalWallMode = toggleDiagonalWallMode;
 

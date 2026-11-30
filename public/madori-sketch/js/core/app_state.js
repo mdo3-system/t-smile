@@ -41,7 +41,10 @@ const state = {
     guides: [],              // [{ id, axis: 'h'|'v', pos: number, posP: number, label: string }]
     gridBounds: { minX: -2, maxX: 12, minY: -2, maxY: 12 },
     designerMode: false,     // 設計者モード（通り芯X1/Y1表示・上下階ズレ照合・部屋別面積一覧常時表示）
-    diagonalWallMode: false, // 斜め壁作図モード（false=水平垂直直交スナップ、true=斜め自由・45°対応）
+    diagonalWallMode: false, // 後方互換：斜め壁作図モード（wallDrawShape==='diagonal'と同期）
+    wallDrawShape: 'ortho',  // 壁作図形状：'ortho'（直交）| 'diagonal'（斜め）| 'arc'（円弧・半円・R壁）
+    wallArcPreset: 'quarter',// 円弧プリセット：'quarter'（1/4円90°R）| 'semi'（半円180°）| 'gentle'（ゆるやか60°R）
+    wallArcFlip: false,      // 円弧のふくらみ方向反転（false=標準 / true=反転）
     copiedOpeningSpec: null, // 建具・窓のコピー＆連続ペースト用スペック保持
 
     // 現在選択中のツール
