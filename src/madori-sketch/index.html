@@ -6,10 +6,10 @@
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <meta name="apple-mobile-web-app-title" content="間取り工房">
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="theme-color" content="#27272a">
+    <meta name="theme-color" content="#090d16">
     <link rel="manifest" href="/madori-sketch/manifest.json">
     <link rel="apple-touch-icon" href="/favicon.svg">
     <title>3D間取り工房｜完全無料・登録不要｜株式会社住ま居る</title>
@@ -69,13 +69,35 @@
 
         /* Left Palette Button Styles (Matching Reference Dark-Grey & Orange Active Theme) */
         .tool-btn {
-            transition: all 0.12s ease;
+            transition: background-color 0.08s ease, color 0.08s ease;
             background-color: #52525b;
             color: #f4f4f5;
             border: 1px solid #71717a;
+            touch-action: manipulation;
+            -webkit-touch-callout: none;
+            cursor: pointer;
         }
 
-        .tool-btn:hover {
+        .tool-btn * {
+            pointer-events: none;
+        }
+
+        aside button,
+        #subToolbarContent button,
+        #propertyInspector button {
+            touch-action: manipulation;
+            -webkit-touch-callout: none;
+            cursor: pointer;
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+            .tool-btn:hover {
+                background-color: #64748b;
+                color: #ffffff;
+            }
+        }
+
+        .tool-btn:active {
             background-color: #64748b;
             color: #ffffff;
         }
@@ -203,15 +225,33 @@
             overflow: hidden !important;
         }
 
-        /* PWA / ホーム画面アプリ（スタンドアロン）時のステータスバー余白確保 */
+        /* PWA / ホーム画面アプリ（スタンドアロン）・iPad上部システムステータスバーブラー完全回避 */
         @media (display-mode: standalone) {
             body:not(.is-fullscreen) #madori-site-header {
-                padding-top: max(env(safe-area-inset-top, 0px), 30px) !important;
+                padding-top: max(calc(env(safe-area-inset-top, 0px) + 18px), 36px) !important;
             }
         }
 
         body.is-standalone:not(.is-fullscreen) #madori-site-header {
-            padding-top: max(env(safe-area-inset-top, 0px), 30px) !important;
+            padding-top: max(calc(env(safe-area-inset-top, 0px) + 18px), 36px) !important;
+        }
+
+        /* 全画面表示時（iPad PWA / 全画面モード）の上部ステータスバー退避専用バー */
+        #ipadTopSafeBar {
+            display: none;
+            width: 100%;
+            min-height: max(calc(env(safe-area-inset-top, 0px) + 22px), 36px);
+            background: #090d16;
+            border-bottom: 1.5px solid #f59e0b;
+            padding: max(env(safe-area-inset-top, 0px), 10px) 12px 4px;
+            align-items: center;
+            justify-content: space-between;
+            z-index: 45;
+            flex-shrink: 0;
+        }
+
+        body.is-fullscreen #ipadTopSafeBar {
+            display: flex !important;
         }
 
         body.is-fullscreen .common-site-header,
@@ -230,7 +270,7 @@
             width: 100vw !important;
             height: 100vh !important;
             height: 100dvh !important;
-            padding-top: max(env(safe-area-inset-top, 0px), 30px) !important;
+            padding-top: 0 !important;
             padding-bottom: max(env(safe-area-inset-bottom, 0px), 8px) !important;
             z-index: 99999 !important;
         }
@@ -252,7 +292,7 @@
                             style="font-size: 1.05rem; font-weight: 900; background: linear-gradient(135deg, #38bdf8, #818cf8); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">家づくりAIラボ</span>
                         <span
                             style="font-size: 0.65rem; background: rgba(56, 189, 248, 0.2); border: 1px solid #38bdf8; color: #38bdf8; padding: 1px 5px; border-radius: 4px; font-weight: 800;">3D間取り工房
-                            v2.35</span>
+                            v2.47</span>
                     </a>
                     <div
                         class="hidden xl:inline-flex items-center gap-1.5 text-[11px] text-slate-300 bg-black/30 border border-white/15 px-2 py-0.5 rounded">
@@ -264,7 +304,7 @@
 
                 <div class="ai-suite-links"
                     style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap; justify-content: flex-end;">
-                    <a href="/plans/index.html"
+                    <a href="/plans/"
                         style="font-size: 0.72rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-decoration: none; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3);">📐
                         3Dプラン集</a>
                     <a href="/madori-sketch/"
@@ -288,13 +328,29 @@
     </header>
 
     <div id="madori-app-container">
+        <!-- iPad PWA / 全画面モード専用：上部システムステータスバー（時計・日付・バッテリー）重なり＆ぼやけ完全回避バー -->
+        <div id="ipadTopSafeBar">
+            <div class="flex items-center gap-2">
+                <span class="text-[11px] font-black text-sky-400">🏡 家づくりAIラボ</span>
+                <span id="safeBarVersionBadge"
+                    class="px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-black text-[11px] shadow">3D間取り工房 v2.47</span>
+                <span class="text-[10px] text-slate-300 hidden sm:inline">iPad Apple Pencil・2本指ピンチ拡大縮小・画面共有対応</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <span class="text-[10px] text-emerald-300 font-bold hidden md:inline">株式会社住ま居る（家づくりサポート係）</span>
+            </div>
+        </div>
+
         <!-- ========================================================================= -->
         <!-- TOP APPLICATION BAR (お手本画像準拠：案件名・ロック・地下〜4階＋目・2D/3D切替・保存・戻る進む・ものさし・グリッド1〜6・マニュアル) -->
         <!-- ========================================================================= -->
         <header id="madori-app-header"
             class="h-11 bg-zinc-700 border-b border-zinc-800 px-2 flex items-center justify-between z-30 shrink-0 gap-1.5 overflow-x-auto">
-            <!-- Left: File / Save / New / Export Unified Group + Plan Title / Pin Lock -->
+            <!-- Left: Version Badge + File / Save / New / Export Unified Group + Plan Title / Pin Lock -->
             <div class="flex items-center gap-1 shrink-0">
+                <span id="appHeaderVersionBadge"
+                    class="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400 text-sky-300 font-black text-[11px] mono-num shrink-0 shadow-sm"
+                    title="3D間取り工房 バージョン v2.47">v2.47</span>
                 <div class="flex items-center gap-1 bg-zinc-800 p-0.5 rounded border border-zinc-600">
                     <button onclick="openPresetModal()" title="プラン一覧・家カルテ復元・JSON/FBX読込"
                         class="h-7 px-2 rounded bg-zinc-700 hover:bg-zinc-600 border border-amber-500/50 flex items-center justify-center gap-1 text-amber-300 text-[11px] font-bold shadow-inner whitespace-nowrap">
@@ -468,6 +524,14 @@
                     title="ペン専用モード（手のひら誤タッチ防止＝パームリジェクション）と、指・マウス併用モードを切り替えます">
                     <i class="fa-solid fa-pen-nib text-amber-300"></i>
                     <span class="hidden lg:inline">ペン/指/マウス</span>
+                </button>
+
+                <!-- 📡 同一Wi-Fi・別タブレット/PC画面 リアルタイム画面共有ボタン -->
+                <button id="btnLiveShareHeader" onclick="openLiveShareModal()"
+                    class="px-2 py-1 rounded bg-zinc-700 hover:bg-zinc-600 text-cyan-300 text-xs font-bold border border-cyan-500/50 flex items-center gap-1 transition"
+                    title="この画面を同じWi-Fi内の別のiPad・タブレットやPC画面にリアルタイム共有（ミラーリング同期）します">
+                    <i class="fa-solid fa-tower-broadcast"></i>
+                    <span id="lblLiveShareHeader">画面共有</span>
                 </button>
 
                 <!-- 📖 コンテキスト連動 操作マニュアルボタン -->
@@ -755,6 +819,12 @@
                                 <i class="fa-solid fa-tree text-xs text-emerald-400"></i>
                                 <span class="text-[9px] leading-none">中庭</span>
                             </button>
+                            <button id="tool_balcony" onclick="selectTool('balcony')"
+                                class="tool-btn py-1.5 px-0.5 rounded flex flex-col items-center gap-1"
+                                title="バルコニー・ベランダ（延床面積から自動除外・3Dキャンチ軒裏＆腰壁連動）">
+                                <i class="fa-solid fa-sun text-xs text-amber-300"></i>
+                                <span class="text-[9px] leading-none text-amber-200">バルコニー</span>
+                            </button>
                             <button id="tool_box3d" onclick="selectTool('box3d')"
                                 class="tool-btn py-1.5 px-0.5 rounded flex flex-col items-center gap-1">
                                 <i class="fa-solid fa-cube text-xs text-indigo-300"></i>
@@ -920,7 +990,7 @@
                             <div class="text-right leading-tight">
                                 <div class="flex justify-between gap-2"><span class="text-zinc-400">床</span><strong
                                         id="valCurFloorArea" class="mono-num text-white">0.00㎡</strong></div>
-                                <div class="flex justify-between gap-2"><span class="text-zinc-400">内壁</span><strong
+                                <div class="flex justify-between gap-2" title="各居室の四周内壁面積（天井高2.4m）から窓・ドア開口面積を控除した概算クロス面積"><span class="text-zinc-400">内壁</span><strong
                                         id="valCurWallArea" class="mono-num text-zinc-200">0.00㎡</strong></div>
                             </div>
                         </div>
@@ -928,9 +998,11 @@
                             class="flex items-center justify-between bg-zinc-900/90 px-1.5 py-1 rounded border border-zinc-700">
                             <span class="font-bold text-amber-300">全体</span>
                             <div class="text-right leading-tight">
-                                <div class="flex justify-between gap-2"><span class="text-zinc-400">床</span><strong
+                                <div class="flex justify-between gap-2" title="バルコニー・吹抜等を除いた延床面積"><span class="text-zinc-400">延床</span><strong
                                         id="valTotalFloorArea" class="mono-num text-amber-300">0.00㎡</strong></div>
-                                <div class="flex justify-between gap-2"><span class="text-zinc-400">内壁</span><strong
+                                <div id="rowTotalConstructionArea" class="hidden flex justify-between gap-2" title="バルコニー・ポーチ等を含む施工床面積"><span class="text-sky-300">施工床</span><strong
+                                        id="valTotalConstructionArea" class="mono-num text-sky-300">0.00㎡</strong></div>
+                                <div class="flex justify-between gap-2" title="全階の概算内壁クロス面積合計（開口控除済）"><span class="text-zinc-400">内壁</span><strong
                                         id="valTotalWallArea" class="mono-num text-zinc-200">0.00㎡</strong></div>
                             </div>
                         </div>
@@ -955,6 +1027,7 @@
             <div id="subToolbar"
                 class="absolute top-2 left-[162px] right-4 z-20 pointer-events-none flex flex-wrap items-center gap-2">
                 <div id="subToolbarContent"
+                    onpointerdown="event.stopPropagation()" ontouchstart="event.stopPropagation()"
                     class="glass-panel px-3 py-1.5 rounded-xl shadow-xl pointer-events-auto flex items-center gap-1.5 overflow-x-auto max-w-full text-xs">
                     <!-- Populated dynamically by ui_inspector.js -->
                 </div>
@@ -962,6 +1035,7 @@
 
             <!-- FLOATING PROPERTY INSPECTOR FOR SELECTED ITEM -->
             <div id="propertyInspector"
+                onpointerdown="event.stopPropagation()" ontouchstart="event.stopPropagation()"
                 class="hidden absolute bottom-12 left-[162px] z-30 glass-panel p-3.5 rounded-2xl shadow-2xl border border-amber-500/50 w-80 sm:w-96 max-w-[calc(100vw-11rem)] transition-[top,left] duration-150 ease-out">
                 <!-- Populated dynamically when an item is selected -->
             </div>
@@ -1047,8 +1121,9 @@
                                     class="px-1.5 py-1 rounded bg-zinc-800 hover:bg-amber-500 hover:text-slate-950 text-[10px] font-bold text-slate-200 transition">📐
                                     真上俯瞰</button>
                                 <button id="btnCam_section" onclick="set3DCameraPreset('section')"
-                                    class="px-1.5 py-1 rounded bg-zinc-800 hover:bg-amber-500 hover:text-slate-950 text-[10px] font-bold text-slate-200 transition">🔪
-                                    断面図</button>
+                                    class="px-1.5 py-1 rounded bg-zinc-800 hover:bg-amber-500 hover:text-slate-950 text-[10px] font-bold text-slate-200 transition"
+                                    title="南面からの水平立面ビューへ切り替え">🏢
+                                    立面図</button>
                             </div>
 
                             <!-- 基礎高さ・土台水切り 3D設定パネル -->
@@ -1107,6 +1182,12 @@
                                 <span>AI 3Dパース工房へ連携</span>
                             </button>
                         </div>
+                    </div>
+
+                    <!-- 3D操作ヒント（常設コンパクトバー） -->
+                    <div class="absolute bottom-2.5 left-3 z-10 pointer-events-none hidden sm:flex items-center gap-1.5 glass-panel px-2.5 py-1 rounded-lg text-[10px] text-slate-200 shadow">
+                        <i class="fa-solid fa-cube text-amber-400"></i>
+                        <span>ドラッグ: 回転 ／ 右ドラッグ・2本指: 移動 ／ ホイール・ピンチ: 拡大縮小 ／ 🦅鳥瞰図で視点リセット</span>
                     </div>
 
                     <!-- Compatibility hidden area IDs for legacy scripts -->
@@ -1469,7 +1550,7 @@
             <div class="flex items-center justify-between border-b border-slate-700 pb-3 mb-4">
                 <h3 class="text-base font-bold text-white flex items-center gap-2">
                     <i class="fa-solid fa-folder-open text-amber-400"></i>
-                    <span>プランの読込・復元（家カルテ・サンプル・703プラン・JSON/FBX）</span>
+                    <span>プランの読込・復元（保存済み一覧・サンプル・JSON/FBX）</span>
                 </h3>
                 <button onclick="closePresetModal()" class="text-slate-400 hover:text-white p-1">
                     <i class="fa-solid fa-xmark text-lg"></i>
@@ -1477,12 +1558,17 @@
             </div>
 
             <div class="space-y-3">
-                <div id="carteSavedSection" class="hidden">
-                    <div class="text-[11px] font-bold text-amber-300 flex items-center gap-1 mb-1.5">
-                        <i class="fa-solid fa-floppy-disk"></i>
-                        <span>保存済み「家カルテ」間取りを復元</span>
+                <div id="carteSavedSection" class="bg-slate-900/90 border border-amber-500/40 rounded-xl p-2.5">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <div class="text-[11px] font-bold text-amber-300 flex items-center gap-1">
+                            <i class="fa-solid fa-cloud-arrow-down"></i>
+                            <span>保存済み間取りをワンタップ復元（Dropboxのファイル選択不要）</span>
+                        </div>
+                        <button type="button" onclick="refreshSavedPlansInModal()" class="text-[10px] text-sky-300 hover:text-white font-bold px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700">
+                            <i class="fa-solid fa-arrows-rotate mr-0.5"></i>一覧更新
+                        </button>
                     </div>
-                    <div id="carteSavedList" class="space-y-1.5 max-h-40 overflow-y-auto pr-1"></div>
+                    <div id="carteSavedList" class="space-y-1.5 max-h-48 overflow-y-auto pr-1"></div>
                 </div>
 
                 <div class="text-[11px] font-bold text-slate-400">🏛️ 標準サンプルプランから開始</div>
@@ -1510,30 +1596,14 @@
                             class="rounded border-slate-600 bg-slate-800 text-emerald-500">
                         <span>JSON読込時に部屋が空の階は壁から部屋を自動認識する（壁のみJSON対応）</span>
                     </label>
-                    <!-- iPad等でDropboxフォルダを開かずに703プラン番号またはJSON文字列から即座に読み込めるダイレクト入力バー -->
-                    <div class="bg-slate-900/90 border border-emerald-500/40 rounded-xl p-2 mb-2.5">
-                        <div class="text-[10px] font-bold text-emerald-300 mb-1 flex items-center gap-1">
-                            <i class="fa-solid fa-bolt"></i>
-                            <span>プラン番号（703プラン）またはJSON直接貼付で即読込（Dropbox不要）</span>
-                        </div>
-                        <div class="flex items-center gap-1.5">
-                            <input id="directPlanIdInput" type="text" placeholder="例: 2387-P01 / PLAN-2404-P05 / JSON貼付"
-                                onkeydown="if(event.key==='Enter'){event.preventDefault();loadServerPlanById(this.value);}"
-                                class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-bold placeholder-slate-500">
-                            <button type="button" onclick="loadServerPlanById(document.getElementById('directPlanIdInput').value)"
-                                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shrink-0 shadow">
-                                読込
-                            </button>
-                        </div>
-                    </div>
                 </div>
                 <div class="grid grid-cols-2 gap-2">
                     <div
                         class="relative overflow-hidden py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-emerald-500/60 flex items-center justify-center gap-1.5 cursor-pointer">
-                        <i class="fa-solid fa-upload text-emerald-400"></i><span>JSONファイル読込</span>
+                        <i class="fa-solid fa-upload text-emerald-400"></i><span>端末からJSON選択 (または画面へドロップ)</span>
                         <input id="jsonFileInput" type="file" onchange="importJSON(event)" onclick="this.value=''"
                             style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;"
-                            title="JSONファイルを選択（iPad/Dropbox完全対応）">
+                            title="JSONファイルを選択（またはファイルを画面へ直接ドラッグ＆ドロップ）">
                     </div>
                     <label
                         class="py-2 px-3 rounded-lg bg-sky-900/50 hover:bg-sky-800/70 text-xs font-semibold text-sky-200 border border-sky-500/50 flex items-center justify-center gap-1.5 cursor-pointer"
@@ -1542,8 +1612,8 @@
                         <input type="file" accept=".fbx" onchange="importArchitrendFBX(event)" class="hidden">
                     </label>
                 </div>
-                <div class="text-[10px] text-slate-400 text-center pt-1">
-                    ※「保存（家カルテ・JSON）」「新規作成」「DXF」「縮尺PDF」は上部ヘッダー左側の統一ボタンからいつでも実行できます
+                <div class="text-[10px] text-amber-200/90 bg-amber-950/40 border border-amber-500/30 rounded-lg px-2.5 py-1.5 leading-snug">
+                    💡 <b>保存データの復元について</b>：間取り工房で「保存」したデータは全て一番上の<b>「保存済み間取りをワンタップ復元」一覧</b>に自動登録されていますので、Dropboxのファイル選択画面を開かずにワンタップで復元できます（またはJSONファイルを画面へ直接ドラッグ＆ドロップしても即復元できます）。
                 </div>
             </div>
         </div>
@@ -1705,8 +1775,8 @@
                     <span
                         class="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-xl">📐</span>
                     <div>
-                        <h3 class="text-base sm:text-lg font-black text-white">3D間取り工房：大画面・ペン作図モード</h3>
-                        <p class="text-[11px] text-amber-300 font-bold">iPad・Androidタブレット・Surfaceペン・PCマウス完全対応</p>
+                        <h3 class="text-base sm:text-lg font-black text-white">3D間取り工房：操作モードを選択して開始</h3>
+                        <p class="text-[11px] text-amber-300 font-bold">iPad（ペン＝作図 / 指＝画面移動）・PCマウス完全対応</p>
                     </div>
                 </div>
                 <button onclick="closeFullscreenModal()" class="text-slate-400 hover:text-white p-1 text-lg"><i
@@ -1714,15 +1784,27 @@
             </div>
 
             <div class="space-y-3 text-xs leading-relaxed text-slate-200 mb-5">
-                <div class="p-3 rounded-xl bg-slate-800/90 border border-slate-700">
-                    <div class="font-extrabold text-amber-300 mb-1 flex items-center gap-1.5">
-                        <i class="fa-solid fa-pen-nib"></i>
-                        <span>ペン入力・パームリジェクション・マウスクリック自動対応</span>
-                    </div>
-                    <p class="text-[11px] text-slate-300">
-                        Apple Pencil・Android Sペン・Surfaceペンで画面に触れると自動的に<strong
-                            class="text-white">「パームリジェクション（手のひら誤タッチ防止）」</strong>が働き、ペン先だけで正確に壁や部屋を描けます（指は画面移動）。PCやペンを使わない場合は、そのままマウスクリックや指タップで作図できます。
-                    </p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button type="button" id="btnStartPenModeFs" onclick="startMadoriWithInputMode('pen_only', true)"
+                        class="p-3.5 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-left shadow-lg border-2 border-amber-300 transition flex flex-col gap-1">
+                        <div class="font-black text-sm flex items-center gap-1.5">
+                            <i class="fa-solid fa-pen-nib"></i>
+                            <span>✏️ ペンモードで開始</span>
+                        </div>
+                        <div class="text-[11px] font-bold text-slate-900/90 leading-snug">
+                            iPad・タブレット推奨（全画面）<br>ペン＝作図 ／ <b>1本指＝画面移動</b> ／ 2本指＝拡大縮小
+                        </div>
+                    </button>
+                    <button type="button" id="btnStartPcMode" onclick="startMadoriWithInputMode('all', false)"
+                        class="p-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-left shadow-lg border-2 border-sky-400/60 transition flex flex-col gap-1">
+                        <div class="font-black text-sm flex items-center gap-1.5 text-sky-300">
+                            <i class="fa-solid fa-computer-mouse"></i>
+                            <span>🖱️ PCモードで開始</span>
+                        </div>
+                        <div class="text-[11px] font-semibold text-slate-300 leading-snug">
+                            PCマウス・指タップ作図向け<br>クリック／タップ＝作図 ／ 2本指＝移動・拡大縮小
+                        </div>
+                    </button>
                 </div>
 
                 <div class="p-3 rounded-xl bg-sky-950/60 border border-sky-500/40">
@@ -1731,22 +1813,27 @@
                         <span>💡 iPad / タブレットで上部ブラウザタブまで完全に消してアプリ化する方法</span>
                     </div>
                     <p class="text-[11px] text-sky-100">
-                        iPadのSafari等では、ブラウザの仕様上アドレスバーやタブが残ります。ブラウザ右上の<strong
-                            class="text-amber-300">「共有ボタン（□に↑）」➔「ホーム画面に追加」</strong>を行ってホーム画面のアイコンから起動すると、<strong
-                            class="text-white">上部のタブまで100%消えた専用ネイティブアプリのフル画面</strong>で快適にご利用いただけます！
+                        ブラウザ右上の<strong class="text-amber-300">「共有ボタン（□に↑）」➔「ホーム画面に追加」</strong>から起動すると、<strong
+                            class="text-white">上部のタブまで100%消えたフル画面</strong>で快適にご利用いただけます。モードは後から上部バーでも切替可能です。
                     </p>
                 </div>
             </div>
 
-            <div class="flex flex-col sm:flex-row gap-2.5">
-                <button onclick="startFullscreenFromModal()"
-                    class="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-sm shadow-lg flex items-center justify-center gap-2 transition">
-                    <i class="fa-solid fa-expand"></i>
-                    <span>全画面モードで開始（推奨）</span>
-                </button>
-                <button onclick="closeFullscreenModal()"
-                    class="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-bold text-xs border border-slate-700 transition">
-                    通常の画面のまま使う
+            <div class="flex flex-col gap-2">
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <button type="button" id="btnStartPenModeNormal" onclick="startMadoriWithInputMode('pen_only', false)"
+                        class="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-200 font-bold text-xs border border-amber-500/40 transition">
+                        ✏️ 通常画面のままペンモードで開始
+                    </button>
+                    <button type="button" onclick="startMadoriWithInputMode('all', true)"
+                        class="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-200 font-bold text-xs border border-sky-500/40 transition">
+                        🖥️ 全画面でPCモード開始
+                    </button>
+                </div>
+                <button onclick="closeFullscreenModal(); openPresetModal();"
+                    class="w-full py-2.5 px-4 rounded-xl bg-sky-600/25 hover:bg-sky-600/40 text-sky-200 font-bold text-xs border border-sky-400/50 flex items-center justify-center gap-2 transition">
+                    <i class="fa-solid fa-folder-open text-amber-300"></i>
+                    <span>📂 既存プラン・JSONファイルを読み込む（読込・復元）</span>
                 </button>
             </div>
         </div>
@@ -1755,7 +1842,14 @@
     <!-- 全画面表示中の右上フローティング解除・クイックバー -->
     <div id="floatingFullscreenBar" style="display: none;"
         class="fixed bottom-3 right-3 z-[100010] items-center gap-1.5 bg-zinc-900/95 border border-amber-500/60 px-3 py-1.5 rounded-full shadow-2xl">
+        <span class="text-[10px] font-black text-sky-300 bg-sky-500/20 border border-sky-400/60 px-2 py-0.5 rounded-full">v2.47</span>
         <span class="text-[10px] font-bold text-amber-300 mr-1"><i class="fa-solid fa-expand mr-1"></i>全画面中</span>
+        <button onclick="openLiveShareModal()"
+            class="px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 text-cyan-300 border border-cyan-500/50 font-bold text-[11px] flex items-center gap-1 shadow"
+            title="別タブレット・PCと画面共有">
+            <i class="fa-solid fa-tower-broadcast"></i>
+            <span>画面共有</span>
+        </button>
         <button onclick="forceUpdateMadoriApp()"
             class="px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 text-emerald-300 border border-zinc-600 font-bold text-[11px] flex items-center gap-1 shadow"
             title="最新版へ更新">
@@ -1769,6 +1863,128 @@
         </button>
     </div>
 
+    <!-- ========================================================================= -->
+    <!-- 📡 同一Wi-Fi内・別タブレット(iPad) / PC画面 リアルタイム画面共有モーダル -->
+    <!-- ========================================================================= -->
+    <div id="liveShareModal"
+        class="hidden fixed inset-0 z-[100045] bg-slate-950/80 backdrop-blur-sm items-center justify-center p-4"
+        onclick="if(event.target===this) closeLiveShareModal()">
+        <div class="bg-slate-900 border-2 border-cyan-500/70 rounded-2xl shadow-2xl max-w-lg w-full p-5 text-slate-100 space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-9 h-9 rounded-xl bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center text-cyan-300">
+                        <i class="fa-solid fa-tower-broadcast text-base"></i>
+                    </span>
+                    <div>
+                        <h3 class="text-base font-black text-white">別タブレット・PC画面とリアルタイム画面共有</h3>
+                        <p class="text-[11px] text-cyan-300 font-bold">同じWi-Fi内のiPad・タブレット・PCモニターへ2D図面＆3Dモデルを即時同期</p>
+                    </div>
+                </div>
+                <button onclick="closeLiveShareModal()" class="text-slate-400 hover:text-white px-2 py-1 rounded">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <!-- ① 発信側（ホスト）：この端末の画面を他の端末へ共有 -->
+            <div class="p-3.5 rounded-xl bg-slate-800/90 border border-slate-700 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <div class="text-xs font-extrabold text-emerald-300 flex items-center gap-1.5">
+                            <i class="fa-solid fa-satellite-dish"></i>
+                            <span>① この画面を発信する（操作するiPad / PC）</span>
+                        </div>
+                        <p class="text-[11px] text-slate-300 mt-0.5">作図中の壁・部屋・階切替・3D視点アングルを別の大画面モニターやタブレットへリアルタイム配信します。</p>
+                    </div>
+                    <button id="btnStartLiveShareHost" onclick="startLiveShareAsHost()"
+                        class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs shadow-lg shrink-0 flex items-center gap-1.5">
+                        <i class="fa-solid fa-play"></i>
+                        <span>この画面を共有開始</span>
+                    </button>
+                </div>
+
+                <!-- 配信中に表示される4桁番号＆共有URLボックス -->
+                <div id="liveShareActiveHostBox" class="hidden p-3 rounded-xl bg-emerald-950/70 border border-emerald-500/50 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <div class="text-[10px] font-bold text-emerald-300">🟢 現在リアルタイム配信中（別の端末で下のボタンからワンタップ同期できます）</div>
+                            <div class="flex items-baseline gap-2 mt-1">
+                                <span class="text-xs text-slate-300">共有番号:</span>
+                                <span id="liveShareRoomCodeDisplay" class="text-2xl font-black text-amber-300 mono-num tracking-widest">----</span>
+                            </div>
+                        </div>
+                        <button onclick="stopLiveShareSession()"
+                            class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow">
+                            配信停止
+                        </button>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <input id="liveShareUrlDisplay" type="text" readonly
+                            class="flex-1 bg-slate-950/90 border border-slate-700 rounded-lg px-2.5 py-1 text-[11px] text-sky-200 mono-num"
+                            value="" />
+                        <button onclick="copyLiveShareUrl()"
+                            class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold shrink-0">
+                            <i class="fa-regular fa-copy mr-1"></i>URLコピー
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ② 受信側（ビューア）：現在配信中の画面にワンタップで同期参加 -->
+            <div class="p-3.5 rounded-xl bg-slate-800/90 border border-slate-700 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <div class="text-xs font-extrabold text-amber-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-tv"></i>
+                        <span>② 別のタブレット・PC画面で受信して同期表示する</span>
+                    </div>
+                    <button onclick="refreshActiveLiveShareRoomsList()"
+                        class="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-[10px] font-bold text-cyan-300">
+                        <i class="fa-solid fa-arrows-rotate mr-1"></i>一覧更新
+                    </button>
+                </div>
+
+                <!-- 同じWi-Fi / サーバー上で現在アクティブなルーム一覧（番号入力不要でワンタップ同期） -->
+                <div id="liveShareActiveRoomsList" class="space-y-1.5 max-h-40 overflow-y-auto">
+                    <div class="text-[11px] text-slate-400 py-2 text-center">配信中のルームを確認中...</div>
+                </div>
+
+                <!-- 4桁番号を直接入力して接続 -->
+                <div class="flex items-center gap-2 pt-1 border-t border-slate-700/80">
+                    <span class="text-[11px] text-slate-300 shrink-0">番号で接続:</span>
+                    <input id="inpLiveShareJoinCode" type="text" maxlength="10" placeholder="4桁の共有番号 (例: 1234)"
+                        class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white mono-num focus:outline-none focus:border-cyan-400" />
+                    <button onclick="joinLiveShareAsViewer()"
+                        class="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs shrink-0 shadow">
+                        📺 同期接続
+                    </button>
+                </div>
+
+                <!-- 受信同期中に表示されるステータスバー -->
+                <div id="liveShareActiveViewerBox" class="hidden p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/50 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <div class="text-xs font-bold text-amber-200">
+                            📺 同期受信中: <span id="liveShareViewerCodeDisplay" class="font-black text-white mono-num">----</span>
+                        </div>
+                        <button onclick="stopLiveShareSession()"
+                            class="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold">
+                            同期解除
+                        </button>
+                    </div>
+                    <label class="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
+                        <input id="chkLiveShareFollowCamera" type="checkbox" checked
+                            onchange="toggleLiveShareFollowCamera(this.checked)"
+                            class="rounded border-amber-400 bg-slate-950 text-amber-500" />
+                        <span>発信側の3Dカメラ回転・2D表示位置もリアルタイム追従する（OFFにすると受信側で自由に別角度から3D確認可能）</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="flex justify-end">
+                <button onclick="closeLiveShareModal()"
+                    class="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300 border border-slate-700">閉じる</button>
+            </div>
+        </div>
+    </div>
+
     <!-- TOAST NOTIFICATION -->
     <div id="toastBox"
         class="fixed bottom-12 left-1/2 -translate-x-1/2 z-[100040] pointer-events-none opacity-0 transition-opacity duration-300">
@@ -1780,20 +1996,20 @@
     </div>
 
     <!-- 単一責任の原則 (SRP) に基づく分離モジュール群 -->
-    <script>window.MADORI_APP_VERSION = '2.35.0';</script>
-    <script src="/madori-sketch/js/constants/manual_data.js?v=202611261829"></script>
-    <script src="/madori-sketch/js/constants/architectural_specs.js?v=202611261829"></script>
-    <script src="/madori-sketch/js/core/app_state.js?v=202611261829"></script>
-    <script src="/madori-sketch/js/core/metrics_calculator.js?v=202611261829"></script>
-    <script src="/madori-sketch/js/io/json_storage.js?v=202611261829"></script>
-    <script src="/madori-sketch/js/io/dxf_pdf_exporter.js?v=202611261829"></script>
-    <script src="/madori-sketch/js/integration/carte_bridge.js?v=202611261829"></script>
-    <script src="/madori-sketch/js/geometry/room_detector.js?v=202611261829"></script>
-    <script src="/madori-sketch/js/renderer/three_3d.js?v=202611261829"></script>
-    <script src="/madori-sketch/js/renderer/canvas_2d_renderer.js?v=202611261829"></script>
-    <script src="/madori-sketch/js/ui/ui_inspector.js?v=202611261829"></script>
-    <script src="/madori-sketch/js/input/input_controller.js?v=202611261829"></script>
-    <script src="/madori-sketch/js/case/case_manager.js?v=202611261829"></script>
+    <script>window.MADORI_APP_VERSION = '2.47.1'; window.MADORI_APP_DISPLAY_VERSION = 'v2.47';</script>
+    <script src="/madori-sketch/js/constants/manual_data.js?v=202611301242"></script>
+    <script src="/madori-sketch/js/constants/architectural_specs.js?v=202611301242"></script>
+    <script src="/madori-sketch/js/core/app_state.js?v=202611301242"></script>
+    <script src="/madori-sketch/js/core/metrics_calculator.js?v=202611301242"></script>
+    <script src="/madori-sketch/js/io/json_storage.js?v=202611301242"></script>
+    <script src="/madori-sketch/js/io/dxf_pdf_exporter.js?v=202611301242"></script>
+    <script src="/madori-sketch/js/integration/carte_bridge.js?v=202611301242"></script>
+    <script src="/madori-sketch/js/geometry/room_detector.js?v=202611301242"></script>
+    <script src="/madori-sketch/js/renderer/three_3d.js?v=202611301242"></script>
+    <script src="/madori-sketch/js/renderer/canvas_2d_renderer.js?v=202611301242"></script>
+    <script src="/madori-sketch/js/ui/ui_inspector.js?v=202611301242"></script>
+    <script src="/madori-sketch/js/input/input_controller.js?v=202611301242"></script>
+    <script src="/madori-sketch/js/case/case_manager.js?v=202611301242"></script>
     <script>
         const ROOM_TYPES = window.ROOM_TYPES;
         const OPENING_TYPES = window.OPENING_TYPES;
@@ -1802,31 +2018,55 @@
         let scene3d = null, camera3d = null, renderer3d = null, buildingGroup = null;
         const canvas3d = document.getElementById('canvas3d');
 
+        function escapeSavedHtml(s) {
+            return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+
+        async function refreshSavedPlansInModal() {
+            const sec = document.getElementById('carteSavedSection');
+            const list = document.getElementById('carteSavedList');
+            if (!sec || !list) return;
+            sec.classList.remove('hidden');
+
+            const renderItems = (plans) => {
+                if (!plans || plans.length === 0) {
+                    list.innerHTML = `<div class="text-[11px] text-slate-400 py-2 text-center">まだ保存されたプランはありません。上部の緑色「保存」ボタンで保存すると、ここに自動表示されワンタップで復元できます。</div>`;
+                    return;
+                }
+                list.innerHTML = plans.map(p => {
+                    const safeId = escapeSavedHtml(p.id);
+                    const safeTitle = escapeSavedHtml(p.title || p.id);
+                    const metaInfo = [p.totalTsubo, p.totalM2, p.source === 'cloud' ? '☁️クラウド保存済' : '💾端末保存済'].filter(Boolean).join(' · ');
+                    return `
+                        <div onclick="restorePlanFromCarte('${safeId}')" class="p-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/30 border border-amber-500/40 flex items-center justify-between text-left cursor-pointer transition">
+                            <div class="truncate">
+                                <div class="text-xs font-bold text-amber-200 truncate">${safeTitle}</div>
+                                <div class="text-[10px] text-slate-300">ID: ${safeId} ${metaInfo ? '· ' + escapeSavedHtml(metaInfo) : ''}</div>
+                            </div>
+                            <span class="text-[10px] font-extrabold px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 shrink-0 ml-2 shadow">ワンタップ復元 →</span>
+                        </div>
+                    `;
+                }).join('');
+            };
+
+            // 1. まずローカル保存分を即時描画（待ち時間ゼロ）
+            const localPlans = (typeof window.getCarteCustomPlans === 'function') ? window.getCarteCustomPlans() : [];
+            renderItems(localPlans);
+
+            // 2. 続いてIndexedDB＋サーバークラウド保存分を非同期統合して更新（Dropboxを開かずに全保存プランを表示）
+            if (typeof window.fetchAllSavedPlansUnified === 'function') {
+                const allPlans = await window.fetchAllSavedPlansUnified();
+                renderItems(allPlans);
+            }
+        }
+        window.refreshSavedPlansInModal = refreshSavedPlansInModal;
+
         function openPresetModal() {
             const m = document.getElementById('presetModal');
             if (!m) return;
             m.classList.remove('hidden');
             m.classList.add('flex');
-
-            const sec = document.getElementById('carteSavedSection');
-            const list = document.getElementById('carteSavedList');
-            if (sec && list && typeof window.getCarteCustomPlans === 'function') {
-                const plans = window.getCarteCustomPlans();
-                if (plans && plans.length > 0) {
-                    sec.classList.remove('hidden');
-                    list.innerHTML = plans.map(p => `
-                        <div onclick="restorePlanFromCarte('${p.id}')" class="p-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 flex items-center justify-between text-left cursor-pointer transition">
-                            <div class="truncate">
-                                <div class="text-xs font-bold text-amber-200 truncate">${p.title || p.id}</div>
-                                <div class="text-[9px] text-slate-400">ID: ${p.id} · ${p.totalTsubo || ''}</div>
-                            </div>
-                            <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 shrink-0 ml-2">復元 →</span>
-                        </div>
-                    `).join('');
-                } else {
-                    sec.classList.add('hidden');
-                }
-            }
+            refreshSavedPlansInModal();
         }
 
         function closePresetModal() {
@@ -1942,11 +2182,22 @@
             }
         });
 
-        function startFullscreenFromModal() {
+        function startMadoriWithInputMode(mode, useFullscreen) {
+            if (typeof togglePalmRejectionMode === 'function') {
+                togglePalmRejectionMode(mode === 'pen_only' ? 'pen_only' : 'all');
+            } else if (typeof state !== 'undefined') {
+                state.inputModeSetting = (mode === 'pen_only') ? 'pen_only' : 'all';
+                state.stylusOnlyMode = (mode === 'pen_only');
+            }
             closeFullscreenModal();
-            if (!document.body.classList.contains('is-fullscreen') && typeof toggleFullscreenMode === 'function') {
+            if (useFullscreen && !document.body.classList.contains('is-fullscreen') && typeof toggleFullscreenMode === 'function') {
                 toggleFullscreenMode();
             }
+        }
+        window.startMadoriWithInputMode = startMadoriWithInputMode;
+
+        function startFullscreenFromModal() {
+            startMadoriWithInputMode('pen_only', true);
         }
         window.startFullscreenFromModal = startFullscreenFromModal;
 
@@ -2031,14 +2282,40 @@
         window.openSaveDestinationModal = function () {
             const modal = document.getElementById('saveDestinationModal');
             if (modal) modal.classList.remove('hidden');
+            if (typeof window.syncSaveModalConsentUI === 'function') {
+                window.syncSaveModalConsentUI();
+            }
+            const warnBox = document.getElementById('unnamedRoomsWarningBox');
+            const warnTxt = document.getElementById('unnamedRoomsWarningText');
+            if (warnBox && warnTxt && typeof window.countUnnamedOtherRooms === 'function') {
+                const info = window.countUnnamedOtherRooms();
+                if (info.count > 0) {
+                    warnTxt.textContent = `未命名の部屋（「空間」）が ${info.count} 件残っています（${info.details.slice(0, 3).join('、')}${info.count > 3 ? ' 他' : ''}）。必要に応じて部屋名を設定するか、このまま保存してください。`;
+                    warnBox.classList.remove('hidden');
+                } else {
+                    warnBox.classList.add('hidden');
+                }
+            }
         };
         window.closeSaveDestinationModal = function () {
             const modal = document.getElementById('saveDestinationModal');
             if (modal) modal.classList.add('hidden');
         };
+        window.handleExecuteSaveOption = function (mode) {
+            if (typeof window.verifySaveConsentOrAlert === 'function') {
+                const consent = window.verifySaveConsentOrAlert();
+                if (!consent.allowed) return;
+            }
+            closeSaveDestinationModal();
+            if (mode === 'other') {
+                savePlanToOtherLocation();
+            } else {
+                savePlanToCarte();
+            }
+        };
     </script>
 
-    <!-- 保存先選択モーダル -->
+    <!-- 保存先選択モーダル（家カルテ未登録ユーザーのデータ共有・間取り選定公開同意対応） -->
     <div id="saveDestinationModal"
         class="hidden fixed inset-0 z-[100038] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
         onclick="if(event.target===this) closeSaveDestinationModal()">
@@ -2053,22 +2330,57 @@
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
+
+            <!-- F: 未命名部屋（「空間」）が残っている場合の保存前注意バナー -->
+            <div id="unnamedRoomsWarningBox" class="hidden p-2.5 rounded-xl bg-rose-950/50 border border-rose-500/60 text-[11px] text-rose-200 flex items-start gap-2">
+                <i class="fa-solid fa-triangle-exclamation text-rose-400 text-sm mt-0.5 shrink-0"></i>
+                <span id="unnamedRoomsWarningText">未命名の部屋が残っています。</span>
+            </div>
+
+            <!-- 家カルテ未登録（ゲスト）ユーザー向け：データ共有＆間取り選定公開の明示同意ボックス -->
+            <div id="guestSaveConsentBox" class="p-3 rounded-xl bg-amber-500/15 border border-amber-400/50 space-y-2 text-xs">
+                <div class="font-extrabold text-amber-300 flex items-center gap-1.5">
+                    <i class="fa-solid fa-handshake-angle"></i>
+                    <span>【家カルテ未登録で保存する場合のご同意事項】</span>
+                </div>
+                <p class="text-[11px] text-slate-200 leading-relaxed">
+                    家カルテに未登録のままデータを保存する場合は、作成された間取りデータを<strong class="text-amber-200">株式会社住ま居る（家づくりサポート係）と共有し、「3D間取りプラン選定（みんなの共創プラン集）」に登録して公開すること</strong>にご同意いただきます。
+                </p>
+                <label class="flex items-start gap-2 pt-1 cursor-pointer select-none">
+                    <input id="chkAgreeShareAndPublish" type="checkbox" checked
+                        onchange="this.dataset.userToggled='1'"
+                        class="mt-0.5 rounded border-amber-400 bg-slate-950 text-emerald-500">
+                    <span class="text-[11px] font-bold text-emerald-300 leading-snug">
+                        株式会社住ま居る（家づくりサポート係）と間取りデータを共有し、間取り選定に登録・公開することに同意して保存します
+                    </span>
+                </label>
+                <div class="text-[10px] text-slate-300 pt-0.5 border-t border-amber-500/30">
+                    ※ご自身専用（非公開）で保管したい場合は、<a href="/index.html#dashboard" target="_blank" class="text-sky-300 underline font-bold">「家カルテ」へ無料登録 ↗</a> の上で保存してください。
+                </div>
+            </div>
+
+            <!-- 家カルテ本登録済みユーザー向け案内 -->
+            <div id="registeredSaveInfoBox" class="hidden p-2.5 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-[11px] text-emerald-200 flex items-center gap-2">
+                <i class="fa-solid fa-user-shield text-emerald-400 text-sm"></i>
+                <span>⭐ <b>家カルテご登録済み</b>：お客様専用の家カルテおよびクラウド復元リストに安全保護保存されます。</span>
+            </div>
+
             <div class="space-y-2.5">
-                <button onclick="closeSaveDestinationModal(); savePlanToCarte();"
+                <button onclick="handleExecuteSaveOption('carte')"
                     class="w-full text-left p-3.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/50 transition flex items-start gap-3">
                     <i class="fa-solid fa-house-circle-check text-emerald-400 text-lg mt-0.5"></i>
                     <div>
-                        <div class="font-bold text-sm text-emerald-300">家カルテに保存（標準）</div>
-                        <div class="text-xs text-slate-300 mt-0.5">この端末の「家カルテ」および3D選定ライブラリに安全保存・上書き更新します。</div>
+                        <div class="font-bold text-sm text-emerald-300">家カルテ＆クラウド復元一覧に保存（標準・推奨）</div>
+                        <div class="text-xs text-slate-300 mt-0.5">この端末の「家カルテ」およびクラウド復元一覧に保存します。次回はDropboxを開かずに「読込・復元」一覧から1タップで即復元できます。</div>
                     </div>
                 </button>
-                <button onclick="closeSaveDestinationModal(); savePlanToOtherLocation();"
+                <button onclick="handleExecuteSaveOption('other')"
                     class="w-full text-left p-3.5 rounded-xl bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/50 transition flex items-start gap-3">
                     <i class="fa-solid fa-folder-open text-sky-400 text-lg mt-0.5"></i>
                     <div>
-                        <div class="font-bold text-sm text-sky-300">別の場所（ファイル）に保存 ＋ 家カルテへ同時保存</div>
+                        <div class="font-bold text-sm text-sky-300">別の場所（ファイル）にJSON保存 ＋ 家カルテ＆クラウド同時保存</div>
                         <div class="text-xs text-slate-300 mt-0.5">
-                            PC・iPadの任意のフォルダ／ファイルへJSON保存し、成功後に家カルテへも必ず同時保存します。（※保存をキャンセルした場合は家カルテにも保存しません）</div>
+                            PC・iPadの任意のフォルダへJSONファイル保存し、同時に「読込・復元」一覧へも自動登録します。（※保存キャンセル時は保存しません）</div>
                     </div>
                 </button>
             </div>
@@ -2142,7 +2454,7 @@
                     style="display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.6rem; font-size: 0.78rem;">
                     <a href="/index.html" itemprop="url" style="color: #cbd5e1; text-decoration: none;"><span
                             itemprop="name">🏠 公式トップページ</span></a>
-                    <a href="/plans/index.html" itemprop="url"
+                    <a href="/plans/" itemprop="url"
                         style="color: #38bdf8; text-decoration: none; font-weight: 700;"><span itemprop="name">📐
                             3Dプラン集カタログ</span></a>
                     <a href="/subsidy/index.html" itemprop="url"

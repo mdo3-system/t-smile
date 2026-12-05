@@ -118,27 +118,34 @@ function draw2DCanvas() {
     // 5a. 部屋・空間要素（吹き抜け、玄関土間、小上り、畳、中庭、天井）
     fl.rooms.forEach(rm => drawRoom2D(rm, isLight));
 
-    // 5b. 壁セグメント（壁、たれ壁、腰壁、上り框）
+    // 5b. 階段（ボックス階段 / オープン階段 / 手すり）
+    if (fl.stairs && fl.stairs.length) {
+        fl.stairs.forEach(st => drawStair2D(st, isLight));
+    }
+
+    // 5b-2. 上の階における「部屋のプロパティ・範囲優先」マスク処理：
+    // 下の階の階段の1〜2段目など上の階に干渉しない部分に床（収納・クローゼット・廊下・居室等）を貼った場合、
+    // 部屋の範囲を優先して該当段数を床で覆い隠し、部屋名・範囲を優先表示する
+    if (fl.stairs && fl.stairs.length > 0 && fl.rooms && fl.rooms.length > 0) {
+        drawUpperFloorRoomMaskOverStairs2D(fl, W, H, isLight);
+    }
+
+    // 5c. 壁セグメント（壁、たれ壁、腰壁、上り框）
     fl.walls.forEach(wl => drawWallSegment2D(wl, isLight));
 
-    // 5c. 多角形柱 & 独立柱
+    // 5d. 多角形柱 & 独立柱
     if (fl.polyPillars && fl.polyPillars.length > 0) {
         fl.polyPillars.forEach(pp => drawPolyPillar2D(pp, isLight));
     }
     fl.pillars.forEach(pl => drawStandalonePillar2D(pl, isLight));
 
-    // 5d. 四角（3D直方体）& 設備・家具
+    // 5e. 四角（3D直方体）& 設備・家具
     if (fl.boxes3d && fl.boxes3d.length > 0) {
         fl.boxes3d.forEach(bx => drawBox3DItem2D(bx, isLight));
     }
     fl.fixtures.forEach(fx => drawFixture2D(fx, isLight));
 
-    // 5e. 階段（ボックス階段 / オープン階段 / 手すり）
-    if (fl.stairs && fl.stairs.length) {
-        fl.stairs.forEach(st => drawStair2D(st, isLight));
-    }
-
-    // 5f. サッシ・建具（全12種類）
+    // 5f. サッシ・建具（全13種類）
     fl.openings.forEach(op => drawOpening2D(op, isLight));
 
     // 5g. 外周2段自動寸法線（区間寸法＋総寸法：お手本画像完全準拠）
@@ -170,6 +177,11 @@ function draw2DCanvas() {
     const activePolyPts = (state.polyPoints && state.polyPoints.length > 0) ? state.polyPoints : state.polyPillarPoints;
     if (state.activeTool === 'poly_pillar' && activePolyPts && activePolyPts.length > 0) {
         drawPolyPillarPreview2D();
+    }
+
+    // 9b. 多角形部屋・階段室の作図中プレビュー
+    if (state.roomDrawShape === 'polygon' && Array.isArray(state.roomPolyPoints) && state.roomPolyPoints.length > 0) {
+        drawRoomPolyPreview2D();
     }
 
     // 10. 壁作図中プレビュー
@@ -344,7 +356,13 @@ function drawFloorOnionSkin(floorData, floorNum, isLight) {
     }
 
     if (floorData.stairs && floorData.stairs.length > 0) {
+        const curFlObj = (typeof state !== 'undefined' && state.floors) ? state.floors[state.currentFloor] : null;
+        const curStairs = (curFlObj && Array.isArray(curFlObj.stairs)) ? curFlObj.stairs : [];
         floorData.stairs.forEach(st => {
+            // 上の階（現在階）に既に連動階段として表示されている場合は、2階床マスク箇所に1階下絵階段枠が透けて重ならないよう省略
+            if (curStairs.some(us => us && (us.linkedFromStairId === st.id || (Math.abs((us.x || 0) - (st.x || 0)) < 0.1 && Math.abs((us.y || 0) - (st.y || 0)) < 0.1)))) {
+                return;
+            }
             const p = worldPToScreen(st.x, st.y);
             const wPx = st.w * state.cam2d.zoom;
             const hPx = st.h * state.cam2d.zoom;
@@ -401,6 +419,7 @@ function drawRoom2D(rm, isLight) {
     ctx.fill();
 
     // 空間パターン描画
+    const customLevelMm = (typeof rm.levelMm === 'number' && !isNaN(rm.levelMm)) ? rm.levelMm : (rm.type === 'KOAGARI' ? 300 : 0);
     if (rm.type === 'VOID') {
         // 吹き抜け：枠内に点線の「×」
         ctx.strokeStyle = isLight ? '#334155' : '#38bdf8';
@@ -429,8 +448,11 @@ function drawRoom2D(rm, isLight) {
             ctx.lineTo(p1.x + wPx / 2, p1.y + hPx);
             ctx.stroke();
         }
-    } else if (rm.type === 'KOAGARI') {
-        ctx.strokeStyle = '#ca8a04';
+    } else if (rm.type === 'KOAGARI' || customLevelMm > 0) {
+        ctx.fillStyle = customLevelMm >= 500 ? 'rgba(253, 230, 138, 0.72)' : 'rgba(254, 240, 138, 0.55)';
+        traceRoomShape();
+        ctx.fill();
+        ctx.strokeStyle = '#d97706';
         ctx.lineWidth = 2;
         traceRoomShape();
         ctx.stroke();
@@ -452,15 +474,17 @@ function drawRoom2D(rm, isLight) {
 
     // 壁枠描画（手動矩形部屋のみ外枠を描画。自動検出部屋は既存の壁線分があるため二重線にしない）
     if (rt.hasWall && !rm.isAutoDetected) {
-        const wallThickPx = Math.max(5, state.cam2d.zoom * 0.14);
-        ctx.strokeStyle = '#0f172a';
+        const wallThickPx = Math.max(6, state.cam2d.zoom * 0.14);
+        ctx.strokeStyle = '#1e293b';
         ctx.lineWidth = wallThickPx;
         ctx.lineJoin = 'miter';
         traceRoomShape();
         ctx.stroke();
 
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = Math.max(1.2, wallThickPx * 0.32);
+        // 壁厚の塗りつぶし（通常壁＝グレー #94a3b8、バルコニー腰壁部屋＝ブラウン #8b5a2b）
+        const isBalconyRoom = rm.type === 'BALCONY' || /バルコニー|ベランダ/.test(String(rm.customName || rm.name || ''));
+        ctx.strokeStyle = isBalconyRoom ? '#8b5a2b' : '#94a3b8';
+        ctx.lineWidth = Math.max(2.4, wallThickPx - 2.4);
         traceRoomShape();
         ctx.stroke();
     } else if (rm.type === 'DOMA' || rm.type === 'PORCH') {
@@ -487,15 +511,20 @@ function drawRoom2D(rm, isLight) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const title = rm.customName || rm.name || rt.label;
-    if (title && wPx > 32 && hPx > 24) {
+    if (title && wPx > 26 && hPx > 20) {
         ctx.fillStyle = isLight ? '#0f172a' : '#f8fafc';
         ctx.font = `bold ${Math.max(9, Math.min(13, state.cam2d.zoom * 0.26))}px "Noto Sans JP", sans-serif`;
-        ctx.fillText(title, centerX, centerY - (hPx > 42 ? 6 : 0));
+        ctx.fillText(title, centerX, centerY - (hPx > 34 ? 6 : 0));
 
-        if (wPx > 48 && hPx > 42 && rm.type !== 'VOID' && rm.type !== 'TENJO') {
-            ctx.fillStyle = isLight ? '#475569' : '#cbd5e1';
-            ctx.font = `600 ${Math.max(8, Math.min(10, state.cam2d.zoom * 0.20))}px "JetBrains Mono", monospace`;
-            const subTxt = rm.type === 'KOAGARI' ? `+30cm (${tatamiJyo.toFixed(1)}帖)` : `${tatamiJyo.toFixed(1)}帖 (${areaM2.toFixed(1)}㎡)`;
+        if (wPx > 36 && hPx > 32 && rm.type !== 'VOID' && rm.type !== 'TENJO') {
+            ctx.fillStyle = customLevelMm > 0 ? '#b45309' : (isLight ? '#475569' : '#cbd5e1');
+            ctx.font = `${customLevelMm > 0 ? 'bold' : '600'} ${Math.max(8, Math.min(10, state.cam2d.zoom * 0.20))}px "JetBrains Mono", monospace`;
+            const levelBadge = customLevelMm > 0
+                ? (customLevelMm >= 1000 ? `FL+${(customLevelMm / 1000).toFixed(customLevelMm % 1000 === 0 ? 1 : 2)}m` : `FL+${customLevelMm}mm`)
+                : '';
+            const subTxt = levelBadge
+                ? `${levelBadge} (${tatamiJyo.toFixed(1)}帖)`
+                : `${tatamiJyo.toFixed(1)}帖 (${areaM2.toFixed(1)}㎡)`;
             ctx.fillText(subTxt, centerX, centerY + 8);
         }
     }
@@ -507,13 +536,13 @@ function drawWallSegment2D(wl, isLight) {
     const p1 = worldPToScreen(wl.x1, wl.y1);
     const p2 = worldPToScreen(wl.x2, wl.y2);
     const wType = wl.wallType || 'wall';
-    const wallThickPx = Math.max(5, state.cam2d.zoom * 0.14);
+    const wallThickPx = Math.max(6, state.cam2d.zoom * 0.14);
 
     ctx.save();
     ctx.lineCap = 'square';
 
     if (wType === 'tarekabe') {
-        // たれ壁：平行な破線（第3章準拠）
+        // たれ壁：平行な破線（現状のまま維持）
         ctx.strokeStyle = isLight ? '#1e293b' : '#38bdf8';
         ctx.lineWidth = 2;
         ctx.setLineDash([5, 4]);
@@ -523,16 +552,16 @@ function drawWallSegment2D(wl, isLight) {
         ctx.stroke();
         ctx.setLineDash([]);
     } else if (wType === 'koshikabe') {
-        // 腰壁：中白の二重線（高さ1000mm手すり壁・カウンター腰壁）
-        ctx.strokeStyle = isLight ? '#1e293b' : '#cbd5e1';
+        // 腰壁：壁厚をブラウン（#8b5a2b）で塗りつぶし（外縁は濃茶 #451a03 で輪郭を引き締め）
+        ctx.strokeStyle = isLight ? '#451a03' : '#d97706';
         ctx.lineWidth = wallThickPx;
         ctx.beginPath();
         ctx.moveTo(p1.x, p1.y);
         ctx.lineTo(p2.x, p2.y);
         ctx.stroke();
 
-        ctx.strokeStyle = isLight ? '#e2e8f0' : '#334155';
-        ctx.lineWidth = Math.max(2, wallThickPx - 3);
+        ctx.strokeStyle = '#8b5a2b';
+        ctx.lineWidth = Math.max(2.4, wallThickPx - 2.4);
         ctx.beginPath();
         ctx.moveTo(p1.x, p1.y);
         ctx.lineTo(p2.x, p2.y);
@@ -546,16 +575,16 @@ function drawWallSegment2D(wl, isLight) {
         ctx.lineTo(p2.x, p2.y);
         ctx.stroke();
     } else {
-        // 通常壁：黒枠＋白芯の建築壁表現
-        ctx.strokeStyle = isLight ? '#0f172a' : '#f8fafc';
+        // 通常壁：壁厚をグレー（#94a3b8）で塗りつぶし（外縁は濃紺黒 #1e293b で輪郭を引き締め）
+        ctx.strokeStyle = isLight ? '#1e293b' : '#f8fafc';
         ctx.lineWidth = wallThickPx;
         ctx.beginPath();
         ctx.moveTo(p1.x, p1.y);
         ctx.lineTo(p2.x, p2.y);
         ctx.stroke();
 
-        ctx.strokeStyle = isLight ? '#ffffff' : '#334155';
-        ctx.lineWidth = Math.max(1.2, wallThickPx * 0.32);
+        ctx.strokeStyle = isLight ? '#94a3b8' : '#64748b';
+        ctx.lineWidth = Math.max(2.4, wallThickPx - 2.4);
         ctx.beginPath();
         ctx.moveTo(p1.x, p1.y);
         ctx.lineTo(p2.x, p2.y);
@@ -851,10 +880,10 @@ function computeStairModularLayout(st) {
     const rawBlocks = [];
     let cursor = { x: 0, y: 0 };
 
-    const pushStraightBlock = (id, stepCount) => {
+    const pushStraightBlock = (id, stepCount, overrideLenP) => {
         if (stepCount <= 0) return;
-        let len = +(stepCount * stdTreadP).toFixed(4);
-        if (cfg.isLegacyStraight && st && st.w && st.h) {
+        let len = (overrideLenP && overrideLenP > 0.05) ? +overrideLenP.toFixed(4) : +(stepCount * stdTreadP).toFixed(4);
+        if (cfg.isLegacyStraight && st && st.w && st.h && !(overrideLenP && overrideLenP > 0.05)) {
             len = Math.max(st.w, st.h);
         }
         const pIn = { x: cursor.x, y: cursor.y };
@@ -885,11 +914,11 @@ function computeStairModularLayout(st) {
         dCur = dNext;
     };
 
-    pushStraightBlock('I1', cfg.i1Steps);
+    pushStraightBlock('I1', cfg.i1Steps, st && st.i1LenP);
     pushCornerBlock('C1', cfg.c1Steps, cfg.c1Dir);
-    pushStraightBlock('I2', cfg.i2Steps);
+    pushStraightBlock('I2', cfg.i2Steps, st && st.i2LenP);
     pushCornerBlock('C2', cfg.c2Steps, cfg.c2Dir);
-    pushStraightBlock('I3', cfg.i3Steps);
+    pushStraightBlock('I3', cfg.i3Steps, st && st.i3LenP);
 
     if (rawBlocks.length === 0) {
         pushStraightBlock('I1', 13);
@@ -1445,25 +1474,471 @@ function drawStair2D(st, isLight) {
     ctx.restore();
 }
 
+/**
+ * 部屋が「階段を覆い隠す床貼り部屋」かどうかの共通判定ヘルパー
+ * - 階段室(STAIR)・吹抜(VOID)・中庭(NAKANIWA)・天井(TENJO)は階段開口空間のため被覆しない
+ * - 下の階から複写された階段（または2階以上の階段）に対して、1〜2段目などの上に床として貼られた
+ *   「収納」「クローゼット」「トイレ」「廊下・ホール」「洋室」等の部屋範囲を優先する
+ */
+function isStairOpenRoom(rm) {
+    if (!rm) return false;
+    // 床高が設定された高床部屋（階段上収納 FL+1000mm 等）は「階段上収納」という名前であっても床貼り部屋として階段を隠す
+    if (typeof rm.levelMm === 'number' && rm.levelMm > 0) return false;
+    const rType = String(rm.type || '').toUpperCase();
+    if (rType === 'VOID' || rType === 'NAKANIWA' || rType === 'TENJO') return true;
+    const rName = String(rm.customName || rm.name || '');
+    if (/階段上収納|階段上物入|階段上CL|階段上クローゼット/.test(rName)) return false;
+    if (rType === 'STAIR' || /階段|吹抜|吹き抜け|中庭/.test(rName)) return true;
+    return false;
+}
+window.isStairOpenRoom = isStairOpenRoom;
+
+/**
+ * 部屋 rm（多角形 points または矩形）が階段矩形 (sx0..sx1, sy0..sy1) と実際に重なっている面積 (P²) と、
+ * 2（3）階床として階段を覆い隠す矩形ピース群を算出する単一情報源ヘルパー。
+ * - L字型の2階ホール（例: 2493-P17 の room_mzducixo4）のように階段の登りはじめ1〜2段目（0.5P²）に床が張られているケースだけでなく、
+ * - 階段上りきり口に壁がなく2階ホールへ開放されているために RoomDetector が階段室と2階ホールを1つの大ポリゴンに統合したケースでも、
+ *   ①同階の「階段室(STAIR) / 吹抜(VOID)」部屋領域の控除、および
+ *   ②階段登り口（1〜5段目、1.45P以内）を横切る2階壁・腰壁（例: y=2.0 の腰壁）や階段脇壁の終端位置を自動検出し、
+ *   2（3）階床が張られている登り口側（1〜2段目等）のみを正確にマスク領域として抽出する！
+ */
+function computeRoomStairOverlapInfo(rm, st, fl = null) {
+    if (!rm || !st) return { overlapArea: 0, pieces: [] };
+    const floorObj = fl || ((typeof state !== 'undefined' && state.floors) ? state.floors[state.currentFloor] : null);
+    const sx0 = (st.x !== undefined && !isNaN(st.x)) ? st.x : 0;
+    const sy0 = (st.y !== undefined && !isNaN(st.y)) ? st.y : 0;
+    const sw = (st.w !== undefined && !isNaN(st.w)) ? st.w : 1;
+    const sh = (st.h !== undefined && !isNaN(st.h)) ? st.h : 2;
+    const sx1 = sx0 + sw;
+    const sy1 = sy0 + sh;
+    const stairArea = Math.max(0.01, sw * sh);
+
+    const ix0 = Math.max(sx0, rm.x);
+    const iy0 = Math.max(sy0, rm.y);
+    const ix1 = Math.min(sx1, rm.x + rm.w);
+    const iy1 = Math.min(sy1, rm.y + rm.h);
+    if (ix1 - ix0 <= 0.01 || iy1 - iy0 <= 0.01) {
+        return { overlapArea: 0, pieces: [] };
+    }
+
+    const rName = String(rm.customName || rm.name || '').trim();
+    const isRaisedStorage = (typeof rm.levelMm === 'number' && rm.levelMm > 0) || /階段上収納|階段上物入|階段上CL/.test(rName);
+    const hasPoly = Array.isArray(rm.points) && rm.points.length >= 3 && (window.RoomDetector && typeof window.RoomDetector.isPointInsidePolygon === 'function');
+
+    const isInsideRm = (cx, cy) => {
+        if (hasPoly) {
+            return window.RoomDetector.isPointInsidePolygon({ x: cx, y: cy }, rm.points);
+        }
+        return (cx >= rm.x && cx <= rm.x + rm.w && cy >= rm.y && cy <= rm.y + rm.h);
+    };
+
+    // 階段の登り口（1F入口）ワールド座標と進行方向ベクトル dIn を取得（0°/90°/180°/270°全回転対応）
+    const layout = computeStairModularLayout(st);
+    const entryWX = sx0 + (layout.entryPoint ? layout.entryPoint.x : (sw * 0.5));
+    const entryWY = sy0 + (layout.entryPoint ? layout.entryPoint.y : sh);
+    const dIn = (layout.entryDir && (Math.abs(layout.entryDir.x) + Math.abs(layout.entryDir.y) > 0.1))
+        ? layout.entryDir
+        : { x: 0, y: -1 };
+
+    // 登り口を横切る2（3）階の壁・腰壁、または階段両脇の壁・腰壁の登り口側終端から、2（3）階床の見切り位置 sCut (登り口からの距離P) を検出
+    let sCutFromWalls = null;
+    if (!isRaisedStorage && floorObj && Array.isArray(floorObj.walls)) {
+        const isVerticalClimb = Math.abs(dIn.y) >= Math.abs(dIn.x);
+        const maxMaskStepsDist = Math.min(1.45, Math.max(sw, sh) * 0.52); // 登り口から最大5段目(約1.25P〜1.45P)まで
+        floorObj.walls.forEach(wl => {
+            if (!wl || wl.wallType === 'agarikamachi') return;
+            const wHoriz = Math.abs(wl.y1 - wl.y2) < 0.05;
+            const wVert = Math.abs(wl.x1 - wl.x2) < 0.05;
+            if (isVerticalClimb) {
+                if (wHoriz) {
+                    // 階段を横切る水平壁・腰壁（例: 2493-P17 の y=2.0 腰壁 (3,2)-(4,2)）
+                    const wxMin = Math.min(wl.x1, wl.x2);
+                    const wxMax = Math.max(wl.x1, wl.x2);
+                    const overlapW = Math.min(sx1, wxMax) - Math.max(sx0, wxMin);
+                    if (overlapW >= sw * 0.65) {
+                        const s = (wl.y1 - entryWY) * dIn.y;
+                        if (s >= 0.18 && s <= maxMaskStepsDist) {
+                            if (sCutFromWalls === null || s < sCutFromWalls) sCutFromWalls = s;
+                        }
+                    }
+                } else if (wVert) {
+                    // 階段の左右辺に沿った垂直壁・腰壁（例: x=3, y=0..2）の登り口側端点が階段途中で止まっている場合
+                    if (Math.abs(wl.x1 - sx0) < 0.12 || Math.abs(wl.x1 - sx1) < 0.12) {
+                        const wyMin = Math.min(wl.y1, wl.y2);
+                        const wyMax = Math.max(wl.y1, wl.y2);
+                        const overlapH = Math.min(sy1, wyMax) - Math.max(sy0, wyMin);
+                        if (overlapH >= 0.75) {
+                            const s1 = (wl.y1 - entryWY) * dIn.y;
+                            const s2 = (wl.y2 - entryWY) * dIn.y;
+                            const sNearEntry = Math.min(s1, s2);
+                            if (sNearEntry >= 0.18 && sNearEntry <= maxMaskStepsDist) {
+                                if (sCutFromWalls === null || sNearEntry < sCutFromWalls) sCutFromWalls = sNearEntry;
+                            }
+                        }
+                    }
+                }
+            } else {
+                // 左右方向（90° / 270°回転）に登る階段
+                if (wVert) {
+                    const wyMin = Math.min(wl.y1, wl.y2);
+                    const wyMax = Math.max(wl.y1, wl.y2);
+                    const overlapH = Math.min(sy1, wyMax) - Math.max(sy0, wyMin);
+                    if (overlapH >= sh * 0.65) {
+                        const s = (wl.x1 - entryWX) * dIn.x;
+                        if (s >= 0.18 && s <= maxMaskStepsDist) {
+                            if (sCutFromWalls === null || s < sCutFromWalls) sCutFromWalls = s;
+                        }
+                    }
+                } else if (wHoriz) {
+                    if (Math.abs(wl.y1 - sy0) < 0.12 || Math.abs(wl.y1 - sy1) < 0.12) {
+                        const wxMin = Math.min(wl.x1, wl.x2);
+                        const wxMax = Math.max(wl.x1, wl.x2);
+                        const overlapW = Math.min(sx1, wxMax) - Math.max(sx0, wxMin);
+                        if (overlapW >= 0.75) {
+                            const s1 = (wl.x1 - entryWX) * dIn.x;
+                            const s2 = (wl.x2 - entryWX) * dIn.x;
+                            const sNearEntry = Math.min(s1, s2);
+                            if (sNearEntry >= 0.18 && sNearEntry <= maxMaskStepsDist) {
+                                if (sCutFromWalls === null || sNearEntry < sCutFromWalls) sCutFromWalls = sNearEntry;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    // 同階に明示的な「階段室(STAIR) / 吹抜(VOID)」部屋（面積0.2P²以上）が存在するかチェック
+    const explicitOpenRooms = (!isRaisedStorage && floorObj && Array.isArray(floorObj.rooms))
+        ? floorObj.rooms.filter(or => {
+            if (!or || or === rm || !isStairOpenRoom(or)) return false;
+            const areaP2 = (Array.isArray(or.points) && or.points.length >= 3 && window.RoomDetector && typeof window.RoomDetector.computeSignedPolygonArea === 'function')
+                ? Math.abs(window.RoomDetector.computeSignedPolygonArea(or.points))
+                : ((or.w || 0) * (or.h || 0));
+            return areaP2 >= 0.2;
+        })
+        : [];
+
+    const isInsideExplicitOpenRoom = (cx, cy) => {
+        if (explicitOpenRooms.length === 0) return false;
+        return explicitOpenRooms.some(or => {
+            if (Array.isArray(or.points) && or.points.length >= 3 && window.RoomDetector && typeof window.RoomDetector.isPointInsidePolygon === 'function') {
+                return window.RoomDetector.isPointInsidePolygon({ x: cx, y: cy }, or.points);
+            }
+            return (cx >= or.x + 1e-4 && cx <= or.x + or.w - 1e-4 && cy >= or.y + 1e-4 && cy <= or.y + or.h - 1e-4);
+        });
+    };
+
+    // まず部屋 rm と階段 st の生のポリゴン交差面積を計算
+    const stepX = Math.min(0.25, (ix1 - ix0) / 4);
+    const stepY = Math.min(0.125, (iy1 - iy0) / 14);
+    let rawOverlapArea = 0;
+    for (let y = iy0; y < iy1 - 1e-5; y += stepY) {
+        const yEnd = Math.min(iy1, y + stepY);
+        const hCell = yEnd - y;
+        const cy = (y + yEnd) * 0.5;
+        for (let x = ix0; x < ix1 - 1e-5; x += stepX) {
+            const xEnd = Math.min(ix1, x + stepX);
+            const cx = (x + xEnd) * 0.5;
+            if (isInsideRm(cx, cy)) {
+                rawOverlapArea += (xEnd - x) * hCell;
+            }
+        }
+    }
+
+    if (rawOverlapArea <= 0.01) {
+        return { overlapArea: 0, pieces: [] };
+    }
+
+    // 生の交差面積が階段全体の58%以上を占める場合（上りきり開放でホールと階段室が1つのポリゴンになっている場合等）：
+    // sCutFromWalls（腰壁・壁の見切り位置）または explicitOpenRooms（階段室領域の控除）を適用して、
+    // 2（3）階床が実際に張られている登り口側（1〜2段目等）のみを抽出する
+    const applyStairwellSubtraction = !isRaisedStorage && (rawOverlapArea >= stairArea * 0.58 || sCutFromWalls !== null || explicitOpenRooms.length > 0);
+    if (!isRaisedStorage && rawOverlapArea >= stairArea * 0.58 && sCutFromWalls === null && explicitOpenRooms.length === 0) {
+        // 見切り壁も階段室定義もなく単に階段全体を包含しているだけの大部屋は階段が消えるのを防ぐためマスクしない
+        return { overlapArea: rawOverlapArea, pieces: [] };
+    }
+
+    let insideArea = 0;
+    const pieces = [];
+
+    for (let y = iy0; y < iy1 - 1e-5; y += stepY) {
+        const yEnd = Math.min(iy1, y + stepY);
+        const hCell = yEnd - y;
+        const cy = (y + yEnd) * 0.5;
+        let runStartX = null;
+        for (let x = ix0; x < ix1 - 1e-5; x += stepX) {
+            const xEnd = Math.min(ix1, x + stepX);
+            const cx = (x + xEnd) * 0.5;
+            let inside = isInsideRm(cx, cy);
+            // 明示的な階段室(STAIR)・吹抜(VOID)エリアは、壁の見切り位置(sCutFromWalls)の有無にかかわらず最優先で開口（マスク除外）して階段を表示する
+            if (inside && explicitOpenRooms.length > 0 && isInsideExplicitOpenRoom(cx, cy)) {
+                inside = false;
+            } else if (inside && applyStairwellSubtraction && sCutFromWalls !== null) {
+                const sFromEntry = (cx - entryWX) * dIn.x + (cy - entryWY) * dIn.y;
+                if (sFromEntry > sCutFromWalls + 1e-4) inside = false;
+            }
+            if (inside) {
+                insideArea += (xEnd - x) * hCell;
+                if (runStartX === null) runStartX = x;
+            } else if (runStartX !== null) {
+                pieces.push({ x: runStartX, y: y, w: x - runStartX, h: hCell });
+                runStartX = null;
+            }
+        }
+        if (runStartX !== null) {
+            pieces.push({ x: runStartX, y: y, w: ix1 - runStartX, h: hCell });
+        }
+    }
+
+    // 縦方向に同じ (x, w) で連続するストリップを結合してクリーンな矩形リストに圧縮
+    const mergedPieces = [];
+    pieces.forEach(p => {
+        const prev = mergedPieces[mergedPieces.length - 1];
+        if (prev && Math.abs(prev.x - p.x) < 1e-4 && Math.abs(prev.w - p.w) < 1e-4 && Math.abs((prev.y + prev.h) - p.y) < 1e-4) {
+            prev.h = +(prev.h + p.h).toFixed(4);
+        } else {
+            mergedPieces.push({ x: +p.x.toFixed(4), y: +p.y.toFixed(4), w: +p.w.toFixed(4), h: +p.h.toFixed(4) });
+        }
+    });
+
+    return { overlapArea: insideArea, pieces: mergedPieces };
+}
+window.computeRoomStairOverlapInfo = computeRoomStairOverlapInfo;
+
+function getRoomsMaskingUpperStair(fl, st) {
+    if (!fl || !Array.isArray(fl.rooms) || !st) return [];
+    const isUpperOrLinked = (st.linkedFromStairId !== undefined && st.linkedFromStairId !== null)
+        || (state.currentFloor >= 2 && (st.direction === 'DOWN' || st.direction === 'UP'));
+    if (!isUpperOrLinked) return [];
+
+    // 階段が現在選択中でかつ階段ツール使用中の場合は全体を確認できるようマスクしない
+    const isStairActivelyEdited = state.activeTool === 'stair'
+        && state.selectedItem && state.selectedItem.kind === 'stair' && state.selectedItem.id === st.id;
+    if (isStairActivelyEdited) return [];
+
+    const sw = (st.w !== undefined && !isNaN(st.w)) ? st.w : 1;
+    const sh = (st.h !== undefined && !isNaN(st.h)) ? st.h : 2;
+    const stairArea = Math.max(0.01, sw * sh);
+
+    return fl.rooms.filter(rm => {
+        if (!rm || isStairOpenRoom(rm)) return false;
+
+        const rName = String(rm.customName || rm.name || '').trim();
+        const isRaisedStorage = (typeof rm.levelMm === 'number' && rm.levelMm > 0) || /階段上収納|階段上物入|階段上CL/.test(rName);
+
+        const info = computeRoomStairOverlapInfo(rm, st, fl);
+        if (info.overlapArea <= 0.01 || !info.pieces || info.pieces.length === 0) return false;
+
+        // 床高が設定された高床部屋（階段上収納 FL+1000mm 等）は常に階段の上に優先表示（マスク）する
+        if (isRaisedStorage && info.overlapArea < stairArea * 0.85) {
+            return true;
+        }
+
+        // 階段全体の58%以上を覆う場合は階段開口そのもの（または未分離の大部屋）のため除外
+        if (info.overlapArea >= stairArea * 0.58) {
+            return false;
+        }
+
+        // 2（3）階の床が階段の登りはじめ1〜3段目など（階段面積の58%未満）に張られている箇所は、2（3）階床で階段が隠れる！
+        return true;
+    });
+}
+window.getRoomsMaskingUpperStair = getRoomsMaskingUpperStair;
+
+function drawUpperFloorRoomMaskOverStairs2D(fl, W, H, isLight) {
+    const maskEntries = [];
+    const maskedRoomsMap = new Map();
+
+    (fl.stairs || []).forEach(st => {
+        const rooms = getRoomsMaskingUpperStair(fl, st);
+        if (rooms.length === 0) return;
+        const layout = computeStairModularLayout(st);
+        const sx0 = (st.x !== undefined && !isNaN(st.x)) ? st.x : 0;
+        const sy0 = (st.y !== undefined && !isNaN(st.y)) ? st.y : 0;
+        const sw = (st.w !== undefined && !isNaN(st.w)) ? st.w : 1;
+        const sh = (st.h !== undefined && !isNaN(st.h)) ? st.h : 2;
+        const entryWX = sx0 + (layout.entryPoint ? layout.entryPoint.x : sw * 0.5);
+        const entryWY = sy0 + (layout.entryPoint ? layout.entryPoint.y : sh);
+        const dIn = (layout.entryDir && (Math.abs(layout.entryDir.x) + Math.abs(layout.entryDir.y) > 0.1))
+            ? layout.entryDir
+            : { x: 0, y: -1 };
+
+        rooms.forEach(rm => {
+            const info = computeRoomStairOverlapInfo(rm, st, fl);
+            if (info.overlapArea > 0.01 && info.pieces && info.pieces.length > 0) {
+                maskEntries.push({ st, rm, pieces: info.pieces, entryWX, entryWY, dIn, sx0, sy0, sw, sh });
+                maskedRoomsMap.set(rm.id, rm);
+            }
+        });
+    });
+
+    if (maskEntries.length === 0) return;
+
+    // 1. 各マスクピース（2階床が階段の1〜2段目等を覆っている領域）で階段の段板および登り口外の「o UP」文字を完全消去し、2階床を描画
+    maskEntries.forEach(entry => {
+        const { rm, pieces, entryWX, entryWY, dIn } = entry;
+        const rName = String(rm.customName || rm.name || '').trim();
+        const customLevelMm = (typeof rm.levelMm === 'number' && !isNaN(rm.levelMm)) ? rm.levelMm : (rm.type === 'KOAGARI' ? 300 : 0);
+        const isRaisedStorage = customLevelMm > 0 || /階段上収納|階段上物入|階段上CL/.test(rName);
+
+        pieces.forEach(pc => {
+            // ピースが階段の登り口端（entryWX, entryWY）に接している場合、登り口の外側へ 0.38P 飛び出して描画される「o UP」ラベルも一緒に消去する
+            let clipX = pc.x;
+            let clipY = pc.y;
+            let clipW = pc.w;
+            let clipH = pc.h;
+            const padOut = 0.38;
+            if (dIn.y < -0.5 && Math.abs((pc.y + pc.h) - entryWY) < 0.08) {
+                clipH += padOut; // 下側(南側)の登り口外へ拡張
+            } else if (dIn.y > 0.5 && Math.abs(pc.y - entryWY) < 0.08) {
+                clipY -= padOut;
+                clipH += padOut; // 上側(北側)の登り口外へ拡張
+            } else if (dIn.x < -0.5 && Math.abs((pc.x + pc.w) - entryWX) < 0.08) {
+                clipW += padOut; // 右側(東側)の登り口外へ拡張
+            } else if (dIn.x > 0.5 && Math.abs(pc.x - entryWX) < 0.08) {
+                clipX -= padOut;
+                clipW += padOut; // 左側(西側)の登り口外へ拡張
+            }
+
+            const sp = worldPToScreen(clipX, clipY);
+            const wPx = clipW * state.cam2d.zoom;
+            const hPx = clipH * state.cam2d.zoom;
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(sp.x - 1, sp.y - 1, wPx + 2, hPx + 2);
+            ctx.clip();
+
+            // クリップ領域内の階段描画をキャンバス背景色で消去し、方眼グリッドと部屋の床塗りを復元
+            ctx.fillStyle = isLight ? '#ffffff' : '#0b1120';
+            ctx.fillRect(sp.x - 4, sp.y - 4, wPx + 8, hPx + 8);
+            drawGrid2D(W, H, isLight);
+
+            const rt = ROOM_TYPES[rm.type] || ROOM_TYPES.OTHER || ROOM_TYPES.LDK;
+            if (isRaisedStorage) {
+                ctx.fillStyle = customLevelMm >= 500 ? 'rgba(253, 230, 138, 0.72)' : 'rgba(254, 240, 138, 0.55)';
+            } else if (rm.type === 'TATAMI' || rm.type === 'WASHITSU') {
+                ctx.fillStyle = isLight ? 'rgba(220, 252, 231, 0.45)' : rt.color2d;
+            } else {
+                ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.65)' : rt.color2d;
+            }
+            ctx.fillRect(sp.x - 1, sp.y - 1, wPx + 2, hPx + 2);
+            ctx.restore();
+
+            // 階段上収納（高床）の場合は収納の枠線を描画。標準床（2階ホール等）の場合は床上に余計な四角枠(strokeRect)を出さず、階段開口との見切り線1本のみを描画！
+            ctx.save();
+            if (isRaisedStorage) {
+                const rsp = worldPToScreen(pc.x, pc.y);
+                ctx.strokeStyle = '#d97706';
+                ctx.lineWidth = 2.0;
+                ctx.strokeRect(rsp.x, rsp.y, pc.w * state.cam2d.zoom, pc.h * state.cam2d.zoom);
+            } else {
+                // 標準床と階段吹抜開口の境界辺（階段の進行方向 dIn 側の見切りエッジ）のみ実線を描画
+                ctx.strokeStyle = '#1e293b';
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                if (dIn.y < -0.5) {
+                    const pA = worldPToScreen(pc.x, pc.y);
+                    const pB = worldPToScreen(pc.x + pc.w, pc.y);
+                    ctx.moveTo(pA.x, pA.y); ctx.lineTo(pB.x, pB.y);
+                } else if (dIn.y > 0.5) {
+                    const pA = worldPToScreen(pc.x, pc.y + pc.h);
+                    const pB = worldPToScreen(pc.x + pc.w, pc.y + pc.h);
+                    ctx.moveTo(pA.x, pA.y); ctx.lineTo(pB.x, pB.y);
+                } else if (dIn.x < -0.5) {
+                    const pA = worldPToScreen(pc.x, pc.y);
+                    const pB = worldPToScreen(pc.x, pc.y + pc.h);
+                    ctx.moveTo(pA.x, pA.y); ctx.lineTo(pB.x, pB.y);
+                } else if (dIn.x > 0.5) {
+                    const pA = worldPToScreen(pc.x + pc.w, pc.y);
+                    const pB = worldPToScreen(pc.x + pc.w, pc.y + pc.h);
+                    ctx.moveTo(pA.x, pA.y); ctx.lineTo(pB.x, pB.y);
+                }
+                ctx.stroke();
+            }
+            ctx.restore();
+        });
+
+        // 階段上収納などの独立小部屋（階段全体を包含していない部屋）は部屋ラベル（FL+1.0m 等）が階段の上に鮮明に出るよう drawRoom2D を再実行
+        const rmArea = (rm.w || 1) * (rm.h || 1);
+        if (isRaisedStorage || rmArea <= entry.sw * entry.sh * 1.2) {
+            drawRoom2D(rm, isLight);
+        }
+    });
+}
+
+/**
+ * L型キッチンの回転角 rot (0/90/180/270) および flipX/flipY から、
+ * L字コーナー（2つのウィングの交点・配置基準角）が外接矩形のどの角にあるかを返す単一情報源ヘルパー
+ * - rot = 0°   : 北西角 (左上 cornerRight=false, cornerBottom=false)
+ * - rot = 90°  : 北東角 (右上 cornerRight=true,  cornerBottom=false)
+ * - rot = 180° : 南東角 (右下 cornerRight=true,  cornerBottom=true)
+ * - rot = 270° : 南西角 (左下 cornerRight=false, cornerBottom=true)
+ */
+function resolveKitchenLCornerState(fxOrRot, flipX = false, flipY = false) {
+    let rawRot = 0;
+    let fxFlipX = !!flipX;
+    let fxFlipY = !!flipY;
+    if (fxOrRot && typeof fxOrRot === 'object') {
+        rawRot = fxOrRot.rot || 0;
+        fxFlipX = !!fxOrRot.flipX;
+        fxFlipY = !!fxOrRot.flipY;
+    } else if (typeof fxOrRot === 'number') {
+        rawRot = fxOrRot;
+    }
+    const rot = ((rawRot % 360) + 360) % 360;
+    let cornerRight = (rot === 90 || rot === 180);
+    let cornerBottom = (rot === 180 || rot === 270);
+    if (fxFlipX) cornerRight = !cornerRight;
+    if (fxFlipY) cornerBottom = !cornerBottom;
+    const cornerLabel = (!cornerRight && !cornerBottom) ? '↖北西角(0°)'
+        : (cornerRight && !cornerBottom) ? '↗北東角(90°)'
+            : (cornerRight && cornerBottom) ? '↘南東角(180°)'
+                : '↙南西角(270°)';
+    return { rot, cornerRight, cornerBottom, cornerLabel };
+}
+window.resolveKitchenLCornerState = resolveKitchenLCornerState;
+
 function drawFixture2D(fx, isLight) {
     const p = worldPToScreen(fx.x, fx.y);
     const wPx = fx.w * state.cam2d.zoom;
     const hPx = fx.h * state.cam2d.zoom;
     const isSelected = state.selectedItem && state.selectedItem.kind === 'fixture' && state.selectedItem.id === fx.id;
     const cat = fx.category || fx.type;
+    const isKitchenL = cat === 'KITCHEN_L' || (fx.fxData && fx.fxData.kitchenType === 'L');
+    const rot = (((fx.rot || 0) % 360) + 360) % 360;
+    const isRot90or270 = (rot === 90 || rot === 270);
+    // 90°/270°回転時は fx.w (画面X幅) と fx.h (画面Y奥行) が入れ替わっているため、
+    // 回転後ローカル座標系では未回転の器具本来サイズ (localW = 器具正面幅, localH = 器具奥行) で描画する！
+    const localW = isRot90or270 ? hPx : wPx;
+    const localH = isRot90or270 ? wPx : hPx;
 
     ctx.save();
-    ctx.translate(p.x + wPx / 2, p.y + hPx / 2);
-    if (fx.flipX) ctx.scale(-1, 1);
-    if (fx.flipY) ctx.scale(1, -1);
-    ctx.translate(-wPx / 2, -hPx / 2);
+    if (isKitchenL) {
+        // L型キッチンは rot (0/90/180/270) および flipX/flipY からコーナー位置を算出し、そのコーナーを原点にL字を描画する
+        const cState = resolveKitchenLCornerState(fx);
+        ctx.translate(p.x + wPx / 2, p.y + hPx / 2);
+        ctx.scale(cState.cornerRight ? -1 : 1, cState.cornerBottom ? -1 : 1);
+        ctx.translate(-wPx / 2, -hPx / 2);
+    } else {
+        // 画面座標基準で flipX (画面の左右反転) と flipY (画面の上下反転) を先に適用してから rot 回転することで、
+        // 90°/270°回転時でも「↔ 左右反転」は常に画面の左右、「↕ 上下反転」は常に画面の上下に100%一致して反転する！
+        ctx.translate(p.x + wPx / 2, p.y + hPx / 2);
+        if (fx.flipX) ctx.scale(-1, 1);
+        if (fx.flipY) ctx.scale(1, -1);
+        if (rot !== 0) {
+            ctx.rotate((rot * Math.PI) / 180);
+        }
+        ctx.translate(-localW / 2, -localH / 2);
+    }
 
     ctx.fillStyle = isSelected ? '#fef3c7' : '#ffffff';
     ctx.strokeStyle = isSelected ? '#f59e0b' : '#334155';
     ctx.lineWidth = isSelected ? 2.5 : 1.3;
 
-    if (cat === 'KITCHEN_L' || (fx.fxData && fx.fxData.kitchenType === 'L')) {
-        // L型キッチン（6頂点L字ポリゴン＋コーナー目地＋シンク＋3口コンロ）
+    if (isKitchenL) {
+        // L型キッチン（6頂点L字ポリゴン＋コーナー目地＋シンク＋3口コンロ＋選択時のコーナー配置基準点●）
         const pitch = state.modulePitch || 910;
         const depthMm = (fx.fxData && fx.fxData.lDepth) ? fx.fxData.lDepth : 650;
         const depthP = depthMm / pitch;
@@ -1488,7 +1963,7 @@ function drawFixture2D(fx, isLight) {
         ctx.lineTo(dPx, dPx);
         ctx.stroke();
 
-        // 横ウィング（上辺）にシンクを描画
+        // 横ウィングにシンクを描画
         const wingXLen = wPx - dPx;
         if (wingXLen > 24 && dPx > 14) {
             const sinkW = Math.min(wingXLen * 0.55, 38);
@@ -1497,7 +1972,7 @@ function drawFixture2D(fx, isLight) {
             const sinkY = (dPx - sinkH) / 2;
             ctx.strokeRect(sinkX, sinkY, sinkW, sinkH);
         }
-        // 縦ウィング（左辺）に3口コンロを描画
+        // 縦ウィングに3口コンロを描画
         const wingYLen = hPx - dPx;
         if (wingYLen > 20 && dPx > 14) {
             const stoveX = dPx / 2;
@@ -1509,15 +1984,22 @@ function drawFixture2D(fx, isLight) {
             ctx.arc(stoveX + r * 1.1, stoveY, r * 0.85, 0, Math.PI * 2);
             ctx.stroke();
         }
+        // コーナー配置基準点（赤い●印）をL字の外角原点 (0,0) に明示表示
+        if (isSelected) {
+            ctx.fillStyle = '#ef4444';
+            ctx.beginPath();
+            ctx.arc(3, 3, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+        }
     } else if (cat === 'KITCHEN' || (cat && cat.startsWith('KITCHEN'))) {
-        ctx.fillRect(0, 0, wPx, hPx);
-        ctx.strokeRect(0, 0, wPx, hPx);
-        if (wPx > 40 && hPx > 18) {
-            const sinkW = Math.min(wPx * 0.35, 42);
-            const sinkH = hPx * 0.65;
-            ctx.strokeRect(6, (hPx - sinkH) / 2, sinkW, sinkH);
-            const stoveX = wPx - Math.min(wPx * 0.32, 36);
-            const stoveY = hPx / 2;
+        ctx.fillRect(0, 0, localW, localH);
+        ctx.strokeRect(0, 0, localW, localH);
+        if (localW > 36 && localH > 14) {
+            const sinkW = Math.min(localW * 0.35, 42);
+            const sinkH = localH * 0.65;
+            ctx.strokeRect(6, (localH - sinkH) / 2, sinkW, sinkH);
+            const stoveX = localW - Math.min(localW * 0.32, 36);
+            const stoveY = localH / 2;
             ctx.beginPath();
             ctx.arc(stoveX + 8, stoveY - 4, 4, 0, Math.PI * 2);
             ctx.arc(stoveX + 8, stoveY + 4, 4, 0, Math.PI * 2);
@@ -1525,44 +2007,78 @@ function drawFixture2D(fx, isLight) {
             ctx.stroke();
         }
     } else if (cat === 'UB') {
-        ctx.fillRect(0, 0, wPx, hPx);
-        ctx.strokeRect(0, 0, wPx, hPx);
-        const tubH = hPx * 0.46;
+        ctx.fillRect(0, 0, localW, localH);
+        ctx.strokeRect(0, 0, localW, localH);
+        const tubH = localH * 0.46;
         ctx.beginPath();
-        ctx.roundRect(4, 4, wPx - 8, tubH, 6);
+        ctx.roundRect(4, 4, Math.max(4, localW - 8), Math.max(4, tubH), 6);
         ctx.stroke();
         ctx.beginPath();
-        ctx.roundRect(8, 7, wPx - 16, tubH - 6, 4);
+        ctx.roundRect(8, 7, Math.max(4, localW - 16), Math.max(4, tubH - 6), 4);
         ctx.stroke();
     } else if (cat === 'VANITY') {
-        ctx.fillRect(0, 0, wPx, hPx);
-        ctx.strokeRect(0, 0, wPx, hPx);
-        if (wPx > 20 && hPx > 14) {
+        ctx.fillRect(0, 0, localW, localH);
+        ctx.strokeRect(0, 0, localW, localH);
+        if (localW > 18 && localH > 12) {
             ctx.beginPath();
-            ctx.ellipse(wPx / 2, hPx / 2, Math.min(wPx * 0.32, 16), Math.min(hPx * 0.32, 10), 0, 0, Math.PI * 2);
+            ctx.ellipse(localW / 2, localH * 0.54, Math.min(localW * 0.34, 16), Math.min(localH * 0.32, 10), 0, 0, Math.PI * 2);
+            ctx.stroke();
+            // 水栓カラン小丸
+            ctx.beginPath();
+            ctx.arc(localW / 2, localH * 0.16, 2.2, 0, Math.PI * 2);
             ctx.stroke();
         }
     } else if (cat === 'TOILET_FIX') {
-        ctx.strokeRect(0, 0, wPx, hPx * 0.3);
+        // トイレ便器：背面(y=0側)にロータンク矩形、手前(y=localH側)に楕円便器ボウルを潰れなしで描画
+        const tankH = localH * 0.28;
+        ctx.fillRect(localW * 0.06, 0, localW * 0.88, tankH);
+        ctx.strokeRect(localW * 0.06, 0, localW * 0.88, tankH);
         ctx.beginPath();
-        ctx.ellipse(wPx / 2, hPx * 0.65, wPx * 0.36, hPx * 0.32, 0, 0, Math.PI * 2);
+        ctx.ellipse(localW / 2, localH * 0.64, localW * 0.38, localH * 0.33, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        // 内リム線
+        if (localW > 14 && localH > 20) {
+            ctx.beginPath();
+            ctx.ellipse(localW / 2, localH * 0.66, localW * 0.24, localH * 0.21, 0, 0, Math.PI * 2);
+            ctx.stroke();
+        }
     } else {
-        ctx.fillRect(0, 0, wPx, hPx);
-        ctx.strokeRect(0, 0, wPx, hPx);
-        if (wPx > 26 && hPx > 16) {
+        ctx.fillRect(0, 0, localW, localH);
+        ctx.strokeRect(0, 0, localW, localH);
+        // ソファやベッド・冷蔵庫・洗濯機・収納等は背面（y=0側）および片側アクセントを描画して回転・上下左右反転が一目でわかるようにする
+        const backBand = Math.max(3, Math.min(8, localH * 0.16));
+        ctx.beginPath();
+        ctx.moveTo(0, backBand);
+        ctx.lineTo(localW, backBand);
+        // 左右非対称アクセント（扉蝶番・肘掛け側マーク）を左端に入れて左右反転も視覚的に確認可能にする
+        ctx.moveTo(Math.min(6, localW * 0.15), backBand);
+        ctx.lineTo(Math.min(6, localW * 0.15), localH);
+        ctx.stroke();
+
+        if (localW > 20 && localH > 14) {
             ctx.save();
-            if (fx.flipX) ctx.scale(-1, 1);
+            // 文字は回転・反転を逆順（逆回転 -> 逆スケール）で打ち消して常に水平正立で読みやすく描画
+            ctx.translate(localW / 2, localH / 2);
+            if (rot !== 0) ctx.rotate((-rot * Math.PI) / 180);
             if (fx.flipY) ctx.scale(1, -1);
+            if (fx.flipX) ctx.scale(-1, 1);
             ctx.fillStyle = '#1e293b';
             ctx.font = 'bold 9px "Noto Sans JP", sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             const lbl = (fx.label || (FIXTURE_TYPES[cat] && FIXTURE_TYPES[cat].label) || '設備').split('(')[0];
-            ctx.fillText(lbl, (fx.flipX ? -1 : 1) * wPx / 2, (fx.flipY ? -1 : 1) * hPx / 2);
+            ctx.fillText(lbl, 0, 0);
             ctx.restore();
         }
+    }
+
+    // 選択時は背面壁吸着基準点（ローカル上辺中央 (localW/2, 2)）に赤い●印を表示
+    if (isSelected && !isKitchenL) {
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(localW / 2, 2.5, 4.2, 0, Math.PI * 2);
+        ctx.fill();
     }
 
     ctx.restore();
@@ -1576,9 +2092,21 @@ function drawOpening2D(op, isLight) {
     const p = worldPToScreen(op.x, op.y);
     const wP = op.widthP || (op.widthMm ? op.widthMm / pitch : 1.0);
     const lenPx = wP * state.cam2d.zoom;
-    const fit = op.doorFit || (op.type === 'SWING_DOOR' ? 'katahiraki' : 'hikichigai');
-    const dir = op.flip ? -1 : 1;
+    const fit = op.doorFit || op.sashType || (op.type === 'SWING_DOOR' ? 'katahiraki' : 'hikichigai');
+    const dir = op.flip ? -1 : 1;      // 壁の表裏・上下（室内外）方向
+    const dirX = op.flipX ? -1 : 1;    // 壁に沿った左右（引き込み・吊元）方向
     const isSelected = state.selectedItem && state.selectedItem.kind === 'opening' && state.selectedItem.id === op.id;
+
+    // 玄関開口部（玄関引違戸・玄関ドア・玄関片引戸・玄関親子・玄関両開）の自動判定
+    const curFl = (typeof state !== 'undefined' && state.floors) ? state.floors[state.currentFloor] : null;
+    const windowOnlyFits = ['fix', 'demado', 'tatesuberi', 'yokosuberi', 'agesage', 'oredo', 'closet', 'kaikou'];
+    const isGenkan = !windowOnlyFits.includes(fit) && (
+        op.isGenkan === true ||
+        op.type === 'ENTRANCE_DOOR' ||
+        fit === 'oyako' ||
+        fit === 'genkan_slide' ||
+        (typeof window.isOpeningAtEntranceWall === 'function' && window.isOpeningAtEntranceWall(curFl, op.x, op.y, op.orient, op))
+    );
 
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -1588,13 +2116,166 @@ function drawOpening2D(op, isLight) {
 
     // 壁の開口くり抜き
     ctx.fillStyle = isLight ? '#ffffff' : '#0f172a';
-    ctx.fillRect(-lenPx / 2, -5, lenPx, 10);
+    ctx.fillRect(-lenPx / 2, -5.5, lenPx, 11);
+
+    // 玄関建具（玄関引違戸・玄関ドア・玄関片引戸・玄関親子・玄関両開）の場合は沓摺り（ポーチ段差枠）と重厚な木目フレームを描画
+    if (isGenkan) {
+        const genkanStroke = isSelected ? '#f59e0b' : '#451a03';
+        const genkanFill = isSelected ? '#fbbf24' : '#b45309';
+        const genkanFrameFill = '#fef3c7';
+
+        // 玄関外周沓摺り・枠ベース
+        ctx.fillStyle = genkanFrameFill;
+        ctx.fillRect(-lenPx / 2, -4.5, lenPx, 9);
+        ctx.strokeStyle = genkanStroke;
+        ctx.lineWidth = isSelected ? 2.2 : 1.6;
+        ctx.strokeRect(-lenPx / 2, -4.5, lenPx, 9);
+
+        // 左右の玄関太枠（縦枠柱チリ）
+        const jambW = Math.min(4.5, Math.max(2.5, lenPx * 0.06));
+        ctx.fillStyle = genkanStroke;
+        ctx.fillRect(-lenPx / 2, -4.8, jambW, 9.6);
+        ctx.fillRect(lenPx / 2 - jambW, -4.8, jambW, 9.6);
+
+        if (fit === 'katahiraki' || fit === 'hiraki') {
+            // 【玄関ドア（片開き：上下dir×左右dirXの4方向対応）】
+            const leafLen = lenPx * 0.90;
+            const leafThick = 4.2;
+            ctx.save();
+            if (dirX < 0) ctx.scale(-1, 1);
+            ctx.fillStyle = genkanFill;
+            ctx.strokeStyle = genkanStroke;
+            ctx.lineWidth = isSelected ? 2.2 : 1.6;
+            const yStart = dir > 0 ? 0 : -leafLen;
+            ctx.fillRect(-lenPx / 2, yStart, leafThick, leafLen);
+            ctx.strokeRect(-lenPx / 2, yStart, leafThick, leafLen);
+            ctx.fillStyle = '#f59e0b';
+            const handleY = dir > 0 ? leafLen * 0.78 : -leafLen * 0.85;
+            ctx.fillRect(-lenPx / 2 + leafThick, handleY, 2.5, Math.max(3, leafLen * 0.12));
+
+            ctx.strokeStyle = genkanStroke;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(-lenPx / 2, 0, leafLen, 0, (Math.PI / 2) * dir, dir < 0);
+            ctx.stroke();
+            ctx.restore();
+        } else if (fit === 'oyako') {
+            // 【玄関親子ドア：上下dir×左右dirXの4方向対応】
+            const wMain = lenPx * 0.68;
+            const wSub = lenPx * 0.28;
+            const leafThick = 4.0;
+            ctx.save();
+            if (dirX < 0) ctx.scale(-1, 1);
+            ctx.fillStyle = genkanFill;
+            ctx.strokeStyle = genkanStroke;
+            ctx.lineWidth = isSelected ? 2.2 : 1.5;
+            ctx.fillRect(-lenPx / 2, dir > 0 ? 0 : -wMain, leafThick, wMain);
+            ctx.strokeRect(-lenPx / 2, dir > 0 ? 0 : -wMain, leafThick, wMain);
+            ctx.fillRect(lenPx / 2 - leafThick, dir > 0 ? 0 : -wSub, leafThick, wSub);
+            ctx.strokeRect(lenPx / 2 - leafThick, dir > 0 ? 0 : -wSub, leafThick, wSub);
+
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            ctx.arc(-lenPx / 2, 0, wMain, 0, (Math.PI / 2) * dir, dir < 0);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(lenPx / 2, 0, wSub, Math.PI, Math.PI - (Math.PI / 2) * dir, dir > 0);
+            ctx.stroke();
+            ctx.restore();
+        } else if (fit === 'ryouhiraki') {
+            // 【玄関両開ドア】
+            const half = lenPx * 0.48;
+            const leafThick = 4.0;
+            ctx.fillStyle = genkanFill;
+            ctx.strokeStyle = genkanStroke;
+            ctx.lineWidth = isSelected ? 2.2 : 1.5;
+            ctx.fillRect(-lenPx / 2, dir > 0 ? 0 : -half, leafThick, half);
+            ctx.strokeRect(-lenPx / 2, dir > 0 ? 0 : -half, leafThick, half);
+            ctx.fillRect(lenPx / 2 - leafThick, dir > 0 ? 0 : -half, leafThick, half);
+            ctx.strokeRect(lenPx / 2 - leafThick, dir > 0 ? 0 : -half, leafThick, half);
+
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            ctx.arc(-lenPx / 2, 0, half, 0, (Math.PI / 2) * dir, dir < 0);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(lenPx / 2, 0, half, Math.PI, Math.PI - (Math.PI / 2) * dir, dir > 0);
+            ctx.stroke();
+        } else if (fit === 'katabiki' || fit === 'hikido' || fit === 'genkan_slide') {
+            // 【玄関片引戸：上下(レール側 dir)×左右(引き込み側 dirX)の4方向完全対応】
+            ctx.save();
+            ctx.setLineDash([2.5, 2.5]);
+            ctx.lineWidth = 1.1;
+            ctx.strokeStyle = '#78350f';
+            ctx.beginPath();
+            ctx.moveTo(-lenPx / 2 + jambW, -2.2 * dir);
+            ctx.lineTo(lenPx / 2 - jambW, -2.2 * dir);
+            ctx.stroke();
+            ctx.restore();
+
+            const panelW = lenPx * 0.54;
+            const panelStart = dirX > 0 ? (-lenPx / 2 + jambW) : (lenPx / 2 - jambW - panelW);
+            const panelY = (1.6 * dir) - 1.9;
+            ctx.fillStyle = genkanFill;
+            ctx.fillRect(panelStart, panelY, panelW, 3.8);
+            ctx.strokeStyle = genkanStroke;
+            ctx.lineWidth = isSelected ? 2.2 : 1.6;
+            ctx.strokeRect(panelStart, panelY, panelW, 3.8);
+
+            if (lenPx >= 18) {
+                const arrowY = -6.8 * dir;
+                const arrowX1 = dirX > 0 ? (-lenPx * 0.16) : (lenPx * 0.16);
+                const arrowX2 = dirX > 0 ? (lenPx * 0.28) : (-lenPx * 0.28);
+                const headSign = dirX > 0 ? 1 : -1;
+                ctx.beginPath();
+                ctx.strokeStyle = genkanStroke;
+                ctx.lineWidth = 1.3;
+                ctx.moveTo(arrowX1, arrowY);
+                ctx.lineTo(arrowX2, arrowY);
+                ctx.lineTo(arrowX2 - 3.8 * headSign, arrowY - 2.4);
+                ctx.moveTo(arrowX2, arrowY);
+                ctx.lineTo(arrowX2 - 3.8 * headSign, arrowY + 2.4);
+                ctx.stroke();
+            }
+        } else {
+            // 【玄関引違戸（hikichigai）】
+            const paneW = (lenPx - jambW * 2) * 0.54;
+            const leftX = -lenPx / 2 + jambW;
+            const rightX = lenPx / 2 - jambW - paneW;
+            ctx.fillStyle = genkanFill;
+            ctx.strokeStyle = genkanStroke;
+            ctx.lineWidth = isSelected ? 2.0 : 1.4;
+
+            ctx.fillRect(leftX, -3.4 * dir, paneW, 3.0 * dir);
+            ctx.strokeRect(leftX, -3.4 * dir, paneW, 3.0 * dir);
+
+            ctx.fillRect(rightX, 0.4 * dir, paneW, 3.0 * dir);
+            ctx.strokeRect(rightX, 0.4 * dir, paneW, 3.0 * dir);
+
+            if (paneW >= 14) {
+                ctx.beginPath();
+                ctx.lineWidth = 1.0;
+                for (let k = 1; k <= 2; k++) {
+                    const lx = leftX + (paneW * k) / 3;
+                    const rx = rightX + (paneW * k) / 3;
+                    ctx.moveTo(lx, -3.4 * dir); ctx.lineTo(lx, -0.4 * dir);
+                    ctx.moveTo(rx, 0.4 * dir); ctx.lineTo(rx, 3.4 * dir);
+                }
+                ctx.stroke();
+            }
+        }
+
+        ctx.restore();
+        return;
+    }
 
     ctx.strokeStyle = isSelected ? '#f59e0b' : '#0f172a';
     ctx.lineWidth = isSelected ? 2.5 : 1.6;
 
     if (fit === 'katahiraki' || fit === 'hiraki') {
-        // 片開き：扉線＋90度円弧
+        // 片開き：上下(dir)×左右(dirX)の4方向対応（扉線＋90度円弧）
+        ctx.save();
+        if (dirX < 0) ctx.scale(-1, 1);
         ctx.beginPath();
         ctx.moveTo(-lenPx / 2, 0);
         ctx.lineTo(-lenPx / 2, lenPx * 0.9 * dir);
@@ -1603,6 +2284,7 @@ function drawOpening2D(op, isLight) {
         ctx.beginPath();
         ctx.arc(-lenPx / 2, 0, lenPx * 0.9, 0, (Math.PI / 2) * dir, dir < 0);
         ctx.stroke();
+        ctx.restore();
     } else if (fit === 'ryouhiraki') {
         // 両開き：左右から双円弧
         const half = lenPx / 2;
@@ -1618,9 +2300,11 @@ function drawOpening2D(op, isLight) {
         ctx.arc(half, 0, half * 0.9, Math.PI, Math.PI - (Math.PI / 2) * dir, dir > 0);
         ctx.stroke();
     } else if (fit === 'oyako') {
-        // 親子ドア：親扉(70%)＋子扉(30%)
+        // 親子ドア：親扉(70%)＋子扉(30%)（上下dir×左右dirX対応）
         const wMain = lenPx * 0.7;
         const wSub = lenPx * 0.3;
+        ctx.save();
+        if (dirX < 0) ctx.scale(-1, 1);
         ctx.beginPath();
         ctx.moveTo(-lenPx / 2, 0); ctx.lineTo(-lenPx / 2, wMain * 0.9 * dir);
         ctx.moveTo(lenPx / 2, 0); ctx.lineTo(lenPx / 2, wSub * 0.9 * dir);
@@ -1632,6 +2316,7 @@ function drawOpening2D(op, isLight) {
         ctx.beginPath();
         ctx.arc(lenPx / 2, 0, wSub * 0.9, Math.PI, Math.PI - (Math.PI / 2) * dir, dir > 0);
         ctx.stroke();
+        ctx.restore();
     } else if (fit === 'oredo' || fit === 'closet') {
         // 折れ戸 / クローゼット：V字折れ線
         const half = lenPx / 2;
@@ -1670,12 +2355,52 @@ function drawOpening2D(op, isLight) {
         ctx.moveTo(-lenPx / 2, 0);
         ctx.lineTo(lenPx / 2, 0);
         ctx.stroke();
-    } else if (fit === 'katabiki' || fit === 'genkan_slide') {
-        // 引き戸（片引き）
+    } else if (fit === 'katabiki' || fit === 'hikido' || fit === 'genkan_slide') {
+        // 片引き戸（上下レール側 dir × 左右引き込み側 dirX の4方向完全対応）：
+        // 1枚扉パネル＋破線引き込みレール＋引手＋スライド方向矢印
+        const mainStroke = isSelected ? '#f59e0b' : '#0f172a';
+        // 1. 枠の両端縦枠（柱チリ受け枠）
         ctx.beginPath();
-        ctx.moveTo(-lenPx / 2, -2); ctx.lineTo(lenPx / 2, -2);
-        ctx.moveTo(-lenPx / 2, 2 * dir); ctx.lineTo(0, 2 * dir);
+        ctx.moveTo(-lenPx / 2, -4.5); ctx.lineTo(-lenPx / 2, 4.5);
+        ctx.moveTo(lenPx / 2, -4.5); ctx.lineTo(lenPx / 2, 4.5);
         ctx.stroke();
+
+        // 2. 引き込みレール側（全幅のガイドレール破線：dir で上下/表裏が切り替わる）
+        ctx.save();
+        ctx.setLineDash([2.5, 2.5]);
+        ctx.lineWidth = 1.0;
+        ctx.strokeStyle = isSelected ? '#f59e0b' : '#64748b';
+        ctx.beginPath();
+        ctx.moveTo(-lenPx / 2, -2.4 * dir);
+        ctx.lineTo(lenPx / 2, -2.4 * dir);
+        ctx.stroke();
+        ctx.restore();
+
+        // 3. 1枚の扉パネル本体（dirX で左寄せ/右寄せが切り替わり、dir で壁の上側/下側が切り替わる）
+        const panelW = lenPx * 0.54;
+        const panelStart = dirX > 0 ? (-lenPx / 2) : (lenPx / 2 - panelW);
+        const panelY = (1.8 * dir) - 1.6;
+        ctx.fillStyle = isSelected ? '#fef3c7' : '#bae6fd';
+        ctx.fillRect(panelStart, panelY, panelW, 3.2);
+        ctx.strokeStyle = mainStroke;
+        ctx.lineWidth = isSelected ? 2.2 : 1.5;
+        ctx.strokeRect(panelStart, panelY, panelW, 3.2);
+
+        // 4. スライド開閉方向を示す小矢印（dirX に応じて右向き／左向きに切り替わる）
+        if (lenPx >= 18) {
+            const arrowY = -4.2 * dir;
+            const arrowX1 = dirX > 0 ? (-lenPx * 0.15) : (lenPx * 0.15);
+            const arrowX2 = dirX > 0 ? (lenPx * 0.28) : (-lenPx * 0.28);
+            const headSign = dirX > 0 ? 1 : -1;
+            ctx.beginPath();
+            ctx.lineWidth = 1.1;
+            ctx.moveTo(arrowX1, arrowY);
+            ctx.lineTo(arrowX2, arrowY);
+            ctx.lineTo(arrowX2 - 3.5 * headSign, arrowY - 2.2);
+            ctx.moveTo(arrowX2, arrowY);
+            ctx.lineTo(arrowX2 - 3.5 * headSign, arrowY + 2.2);
+            ctx.stroke();
+        }
     } else if (fit === 'kaikou') {
         // 開口のみ（扉なし・階段登りきり通路・下がり壁開口）
         ctx.beginPath();
@@ -2236,54 +2961,141 @@ function drawFixtureHoverPreview2D() {
     const cat = state.subFixtureCategory || 'KITCHEN';
     const pitch = state.modulePitch || 910;
     let baseW = 2.0, baseH = 0.7;
+    const isKitchenL = (cat === 'KITCHEN_L') || (cat === 'KITCHEN' && state.subKitchenType === 'L');
 
-    if (cat === 'KITCHEN') {
-        baseW = (state.subKitchenIWidth || 2550) / pitch;
-        baseH = (state.subKitchenIDepth || 650) / pitch;
+    if (isKitchenL) {
+        baseW = (state.subKitchenLXWidth || 2550) / pitch;
+        baseH = (state.subKitchenLYWidth || 1820) / pitch;
+    } else if (cat === 'KITCHEN') {
+        if (state.subKitchenType === 'ISLAND') {
+            baseW = (state.subKitchenIslandW || 2550) / pitch;
+            baseH = (state.subKitchenIslandD || 900) / pitch;
+        } else {
+            baseW = (state.subKitchenIWidth || 2550) / pitch;
+            baseH = (state.subKitchenIDepth || 650) / pitch;
+        }
     } else if (cat === 'UB') {
-        baseW = 1.76; baseH = 1.76;
+        const ubSpecs = window.UB_SPECS || { sizes: [] };
+        const curSize = ubSpecs.sizes.find(s => s.id === state.subUbSize) || { wMm: 1600, dMm: 1600 };
+        baseW = +(curSize.wMm / pitch).toFixed(3);
+        baseH = +(curSize.dMm / pitch).toFixed(3);
     } else if (cat === 'VANITY') {
         baseW = (state.subVanityWidth || 900) / pitch;
-        baseH = 0.6;
-    } else if (cat === 'TOILET_FIX') {
-        baseW = 0.8; baseH = 0.5;
+        baseH = (state.subVanityDepth || 550) / pitch;
     } else if (FIXTURE_TYPES[cat]) {
         baseW = FIXTURE_TYPES[cat].wP;
         baseH = FIXTURE_TYPES[cat].hP;
     }
 
-    const rot = state.subFixtureRot || 0;
-    const wP = (rot === 90 || rot === 270) ? baseH : baseW;
-    const hP = (rot === 90 || rot === 270) ? baseW : baseH;
+    let rot = (((state.subFixtureRot || 0) % 360) + 360) % 360;
+    let wP = (rot === 90 || rot === 270) ? baseH : baseW;
+    let hP = (rot === 90 || rot === 270) ? baseW : baseH;
 
     let placeX = state.lastHoverWorld.x;
     let placeY = state.lastHoverWorld.y;
+    let snappedToWall = false;
 
     if (typeof findNearestWallForFixture === 'function') {
-        const snapWallInfo = findNearestWallForFixture(placeX, placeY, wP, hP);
+        const snapWallInfo = findNearestWallForFixture(placeX, placeY, wP, hP, isKitchenL, rot, cat);
         if (snapWallInfo) {
-            if (snapWallInfo.side === 'top' || snapWallInfo.side === 'bottom') placeY = snapWallInfo.y;
-            else placeX = snapWallInfo.x;
+            snappedToWall = true;
+            placeX = snapWallInfo.x;
+            placeY = snapWallInfo.y;
+            if (snapWallInfo.autoRot !== undefined && !state.subFixtureRotManual) {
+                rot = snapWallInfo.autoRot;
+                wP = (rot === 90 || rot === 270) ? baseH : baseW;
+                hP = (rot === 90 || rot === 270) ? baseW : baseH;
+                const resnap = findNearestWallForFixture(state.lastHoverWorld.x, state.lastHoverWorld.y, wP, hP, isKitchenL, rot, cat);
+                if (resnap) {
+                    placeX = resnap.x;
+                    placeY = resnap.y;
+                }
+            }
         }
     }
 
     const p = worldPToScreen(placeX, placeY);
     const wPx = wP * state.cam2d.zoom;
     const hPx = hP * state.cam2d.zoom;
+    const isRot90or270 = (rot === 90 || rot === 270);
+    const localW = isRot90or270 ? hPx : wPx;
+    const localH = isRot90or270 ? wPx : hPx;
 
     ctx.save();
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.28)';
     ctx.strokeStyle = '#f59e0b';
     ctx.lineWidth = 2;
     ctx.setLineDash([4, 2]);
-    ctx.fillRect(p.x, p.y, wPx, hPx);
-    ctx.strokeRect(p.x, p.y, wPx, hPx);
 
-    ctx.setLineDash([]);
-    ctx.fillStyle = '#ef4444';
-    ctx.beginPath();
-    ctx.arc(p.x + wPx / 2, p.y + hPx / 2, 4.5, 0, Math.PI * 2);
-    ctx.fill();
+    if (isKitchenL) {
+        const cState = resolveKitchenLCornerState(rot, state.subFixtureFlipX, state.subFixtureFlipY);
+        const depthP = 650 / pitch;
+        const dPx = Math.min(Math.min(wPx, hPx) * 0.48, Math.max(12, depthP * state.cam2d.zoom));
+
+        ctx.save();
+        ctx.translate(p.x + wPx / 2, p.y + hPx / 2);
+        ctx.scale(cState.cornerRight ? -1 : 1, cState.cornerBottom ? -1 : 1);
+        ctx.translate(-wPx / 2, -hPx / 2);
+
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(wPx, 0);
+        ctx.lineTo(wPx, dPx);
+        ctx.lineTo(dPx, dPx);
+        ctx.lineTo(dPx, hPx);
+        ctx.lineTo(0, hPx);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // コーナー配置基準点（赤い●印）
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(3, 3, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // 基準角ラベル
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 10px "Noto Sans JP", sans-serif';
+        ctx.fillText(`基準:${cState.cornerLabel}`, p.x + 6, p.y + hPx / 2);
+    } else {
+        ctx.save();
+        ctx.translate(p.x + wPx / 2, p.y + hPx / 2);
+        if (state.subFixtureFlipX) ctx.scale(-1, 1);
+        if (state.subFixtureFlipY) ctx.scale(1, -1);
+        if (rot !== 0) ctx.rotate((rot * Math.PI) / 180);
+        ctx.translate(-localW / 2, -localH / 2);
+
+        if (cat === 'TOILET_FIX') {
+            const tankH = localH * 0.28;
+            ctx.fillRect(localW * 0.06, 0, localW * 0.88, tankH);
+            ctx.strokeRect(localW * 0.06, 0, localW * 0.88, tankH);
+            ctx.beginPath();
+            ctx.ellipse(localW / 2, localH * 0.64, localW * 0.38, localH * 0.33, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+        } else {
+            ctx.fillRect(0, 0, localW, localH);
+            ctx.strokeRect(0, 0, localW, localH);
+        }
+
+        // 背面基準点（赤い●印）をローカル上辺中央に描画
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(localW / 2, 2.5, 4.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 9px "Noto Sans JP", sans-serif';
+        const rotLabel = { 0: '↑北背(0°)', 90: '→東背(90°)', 180: '↓南背(180°)', 270: '←西背(270°)' }[rot] || `${rot}°`;
+        ctx.fillText(`${rotLabel}${snappedToWall ? '・壁吸着' : ''}`, p.x + 3, p.y - 4);
+    }
     ctx.restore();
 }
 
@@ -2336,8 +3148,22 @@ function drawPolyPillarPreview2D() {
         ctx.lineTo(pt.x, pt.y);
     }
     if (state.lastHoverWorld) {
-        const ph = worldPToScreen(state.lastHoverWorld.x, state.lastHoverWorld.y);
-        ctx.lineTo(ph.x, ph.y);
+        const lastPt = pts[pts.length - 1];
+        if (state.roomPolyEdgeMode === 'arc' && typeof window.buildWallArcPoints === 'function') {
+            const arcInfo = window.buildWallArcPoints(
+                lastPt.x, lastPt.y,
+                state.lastHoverWorld.x, state.lastHoverWorld.y,
+                state.roomPolyArcPreset || 'quarter',
+                !!state.roomPolyArcFlip
+            );
+            (arcInfo.points || []).slice(1).forEach(ap => {
+                const sp = worldPToScreen(ap.x, ap.y);
+                ctx.lineTo(sp.x, sp.y);
+            });
+        } else {
+            const ph = worldPToScreen(state.lastHoverWorld.x, state.lastHoverWorld.y);
+            ctx.lineTo(ph.x, ph.y);
+        }
     }
     ctx.stroke();
     pts.forEach(pt => {
@@ -2350,13 +3176,62 @@ function drawPolyPillarPreview2D() {
     ctx.restore();
 }
 
+function drawRoomPolyPreview2D() {
+    const pts = state.roomPolyPoints || [];
+    if (pts.length === 0) return;
+    ctx.save();
+    ctx.strokeStyle = '#d97706';
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.20)';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    const p0 = worldPToScreen(pts[0].x, pts[0].y);
+    ctx.moveTo(p0.x, p0.y);
+    for (let i = 1; i < pts.length; i++) {
+        const pt = worldPToScreen(pts[i].x, pts[i].y);
+        ctx.lineTo(pt.x, pt.y);
+    }
+    if (state.lastHoverWorld) {
+        const lastPt = pts[pts.length - 1];
+        if (state.roomPolyEdgeMode === 'arc' && typeof window.buildWallArcPoints === 'function') {
+            const arcInfo = window.buildWallArcPoints(
+                lastPt.x, lastPt.y,
+                state.lastHoverWorld.x, state.lastHoverWorld.y,
+                state.roomPolyArcPreset || 'quarter',
+                !!state.roomPolyArcFlip
+            );
+            (arcInfo.points || []).slice(1).forEach(ap => {
+                const sp = worldPToScreen(ap.x, ap.y);
+                ctx.lineTo(sp.x, sp.y);
+            });
+        } else {
+            const ph = worldPToScreen(state.lastHoverWorld.x, state.lastHoverWorld.y);
+            ctx.lineTo(ph.x, ph.y);
+        }
+    }
+    if (pts.length >= 2) ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+    pts.forEach((pt, idx) => {
+        const sp = worldPToScreen(pt.x, pt.y);
+        ctx.fillStyle = idx === 0 ? '#10b981' : '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, idx === 0 ? 6 : 4, 0, Math.PI * 2);
+        ctx.fill();
+    });
+    ctx.restore();
+}
+
 function drawWallActivePreview2D() {
     const hoverPt = (state.dragAction && state.dragAction.type === 'wall')
         ? { x: state.dragAction.curX, y: state.dragAction.curY }
         : (state.lastHoverWorld || state.wallClickStart);
+    const drawShape = state.wallDrawShape || (state.diagonalWallMode ? 'diagonal' : 'ortho');
     const dx = Math.abs(hoverPt.x - state.wallClickStart.x);
     const dy = Math.abs(hoverPt.y - state.wallClickStart.y);
-    const targetPt = state.diagonalWallMode
+    const targetPt = (drawShape === 'diagonal' || drawShape === 'arc')
         ? { x: hoverPt.x, y: hoverPt.y }
         : (dx >= dy
             ? { x: hoverPt.x, y: state.wallClickStart.y }
@@ -2366,29 +3241,79 @@ function drawWallActivePreview2D() {
     const p2 = worldPToScreen(targetPt.x, targetPt.y);
 
     ctx.save();
-    ctx.fillStyle = '#f59e0b';
+    ctx.fillStyle = drawShape === 'arc' ? '#10b981' : '#f59e0b';
     ctx.beginPath();
     ctx.arc(p1.x, p1.y, 5, 0, Math.PI * 2);
     ctx.fill();
 
     if (state.wallClickStart.x !== targetPt.x || state.wallClickStart.y !== targetPt.y) {
-        ctx.strokeStyle = '#f59e0b';
-        ctx.lineWidth = 6;
-        ctx.setLineDash([6, 4]);
-        ctx.beginPath();
-        ctx.moveTo(p1.x, p1.y);
-        ctx.lineTo(p2.x, p2.y);
-        ctx.stroke();
+        if (drawShape === 'arc' && typeof window.buildWallArcPoints === 'function') {
+            const arcInfo = window.buildWallArcPoints(
+                state.wallClickStart.x,
+                state.wallClickStart.y,
+                targetPt.x,
+                targetPt.y,
+                state.wallArcPreset || 'quarter',
+                !!state.wallArcFlip
+            );
+            const pts = arcInfo.points || [];
+            if (pts.length >= 2) {
+                ctx.strokeStyle = '#10b981';
+                ctx.lineWidth = 6;
+                ctx.setLineDash([7, 4]);
+                ctx.beginPath();
+                const s0 = worldPToScreen(pts[0].x, pts[0].y);
+                ctx.moveTo(s0.x, s0.y);
+                for (let i = 1; i < pts.length; i++) {
+                    const si = worldPToScreen(pts[i].x, pts[i].y);
+                    ctx.lineTo(si.x, si.y);
+                }
+                ctx.stroke();
 
-        const distP = Math.hypot(targetPt.x - state.wallClickStart.x, targetPt.y - state.wallClickStart.y);
-        const distMm = Math.round(distP * state.modulePitch);
-        const midX = (p1.x + p2.x) / 2;
-        const midY = (p1.y + p2.y) / 2;
-        ctx.setLineDash([]);
-        ctx.fillStyle = '#0f172a';
-        ctx.font = 'bold 11px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(`${distMm.toLocaleString()}mm`, midX, midY - 10);
+                // 各分割頂点ドット
+                ctx.setLineDash([]);
+                ctx.fillStyle = '#059669';
+                for (let i = 1; i < pts.length; i++) {
+                    const si = worldPToScreen(pts[i].x, pts[i].y);
+                    ctx.beginPath();
+                    ctx.arc(si.x, si.y, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // 中央頂点付近に半径Rと弧長を表示
+                const midPt = pts[Math.floor(pts.length / 2)];
+                const midS = worldPToScreen(midPt.x, midPt.y);
+                const rMm = Math.round(arcInfo.radiusP * state.modulePitch);
+                const arcMm = Math.round(arcInfo.arcLenP * state.modulePitch);
+                ctx.fillStyle = '#064e3b';
+                ctx.font = 'bold 11px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText(`R=${rMm.toLocaleString()}mm (弧${arcMm.toLocaleString()}mm)`, midS.x, midS.y - 12);
+            }
+        } else {
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 6;
+            ctx.setLineDash([6, 4]);
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.stroke();
+
+            const distP = Math.hypot(targetPt.x - state.wallClickStart.x, targetPt.y - state.wallClickStart.y);
+            const distMm = Math.round(distP * state.modulePitch);
+            const midX = (p1.x + p2.x) / 2;
+            const midY = (p1.y + p2.y) / 2;
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 11px monospace';
+            ctx.textAlign = 'center';
+            if (drawShape === 'diagonal') {
+                const deg = Math.round(Math.abs(Math.atan2(targetPt.y - state.wallClickStart.y, targetPt.x - state.wallClickStart.x) * 180 / Math.PI));
+                ctx.fillText(`${distMm.toLocaleString()}mm (${deg}°)`, midX, midY - 10);
+            } else {
+                ctx.fillText(`${distMm.toLocaleString()}mm`, midX, midY - 10);
+            }
+        }
     }
     ctx.restore();
 }

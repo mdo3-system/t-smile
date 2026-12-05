@@ -166,6 +166,153 @@ function setSubDoorFit(fitId) {
     if (typeof renderSubToolbar === 'function') renderSubToolbar();
 }
 
+/**
+ * 指定された開口部座標 (x, y, orient) が「玄関（GENKAN）」「玄関土間（DOMA）」「ポーチ（PORCH）」の
+ * 建物外周壁（またはポーチとの境界壁）にあるかを判定する共通ヘルパー。
+ * ※玄関土間と室内（ホール・LDK・トイレ等）の間仕切り内壁は false とし、外部玄関口のみを正確に判定する。
+ */
+function isOpeningAtEntranceWall(fl, x, y, orient, op = null) {
+    if (op && op.isGenkanExplicit === false) return false;
+    if (op && (op.isGenkan === true || op.type === 'ENTRANCE_DOOR' || op.doorFit === 'oyako' || op.doorFit === 'genkan_slide')) {
+        return true;
+    }
+    const floorObj = fl || ((typeof state !== 'undefined' && state.floors) ? state.floors[state.currentFloor] : null);
+    if (!floorObj || !Array.isArray(floorObj.rooms) || floorObj.rooms.length === 0) return false;
+
+    const isEntranceRoom = (rm) => {
+        if (!rm) return false;
+        const rt = String(rm.type || '').toUpperCase();
+        const rn = String(rm.customName || rm.name || rm.label || '');
+        return rt === 'DOMA' || rt === 'GENKAN' || /玄関|土間/.test(rn);
+    };
+    const isPorchOrOutsideRoom = (rm) => {
+        if (!rm) return false;
+        const rt = String(rm.type || '').toUpperCase();
+        const rn = String(rm.customName || rm.name || rm.label || '');
+        return rt === 'PORCH' || /ポーチ/.test(rn);
+    };
+
+    const eps = 0.28;
+    const roomsSideA = []; // hなら上側(y - eps), vなら左側(x - eps)
+    const roomsSideB = []; // hなら下側(y + eps), vなら右側(x + eps)
+
+    for (const rm of floorObj.rooms) {
+        if (!rm || rm.type === 'VOID' || rm.type === 'NAKANIWA' || rm.type === 'TENJO') continue;
+        const rw = rm.w || 1;
+        const rh = rm.h || 1;
+        if (orient === 'h') {
+            if (x >= rm.x - 0.15 && x <= rm.x + rw + 0.15) {
+                if (Math.abs(y - (rm.y + rh)) <= eps) roomsSideA.push(rm);
+                else if (Math.abs(y - rm.y) <= eps) roomsSideB.push(rm);
+                else if (y > rm.y + 0.05 && y < rm.y + rh - 0.05) {
+                    roomsSideA.push(rm);
+                    roomsSideB.push(rm);
+                }
+            }
+        } else {
+            if (y >= rm.y - 0.15 && y <= rm.y + rh + 0.15) {
+                if (Math.abs(x - (rm.x + rw)) <= eps) roomsSideA.push(rm);
+                else if (Math.abs(x - rm.x) <= eps) roomsSideB.push(rm);
+                else if (x > rm.x + 0.05 && x < rm.x + rw - 0.05) {
+                    roomsSideA.push(rm);
+                    roomsSideB.push(rm);
+                }
+            }
+        }
+    }
+
+    const hasEntA = roomsSideA.some(isEntranceRoom);
+    const hasEntB = roomsSideB.some(isEntranceRoom);
+    if (!hasEntA && !hasEntB) return false;
+
+    const otherSideA = roomsSideB;
+    const otherSideB = roomsSideA;
+
+    // 片側が玄関/玄関土間で、反対側が「部屋なし（建物外部）」または「ポーチ」であれば玄関開口部と判定
+    if (hasEntA && (otherSideA.length === 0 || otherSideA.every(isPorchOrOutsideRoom))) {
+        return true;
+    }
+    if (hasEntB && (otherSideB.length === 0 || otherSideB.every(isPorchOrOutsideRoom))) {
+        return true;
+    }
+    return false;
+}
+window.isOpeningAtEntranceWall = isOpeningAtEntranceWall;
+
+/**
+ * 玄関開口部（玄関引違戸・玄関ドア・玄関片引戸・玄関親子ドア・玄関両開ドア）の属性とラベルを正規化する
+ */
+function applyEntranceOpeningAttributes(op, fl, isNewPlacement = false) {
+    if (!op) return false;
+    const fitId = op.doorFit || op.sashType || 'hikichigai';
+    const windowOnlyFits = ['fix', 'demado', 'tatesuberi', 'yokosuberi', 'agesage', 'oredo', 'closet', 'kaikou'];
+    if (windowOnlyFits.includes(fitId)) return false;
+
+    const atEntrance = isOpeningAtEntranceWall(fl, op.x, op.y, op.orient, op);
+    if (!atEntrance) {
+        if (op.isGenkan && op.isGenkanAuto) {
+            op.isGenkan = false;
+            op.isGenkanAuto = false;
+        }
+        return false;
+    }
+
+    const pitch = (typeof state !== 'undefined' && state.modulePitch) ? state.modulePitch : 910;
+    op.isGenkan = true;
+    op.isGenkanAuto = true;
+    op.isWin = false;
+    op.category = 'door';
+    op.sillMm = 0;
+    if (isNewPlacement || !op.heightMm || op.heightMm < 2000) {
+        op.heightMm = 2200;
+    }
+
+    let genkanName = '玄関ドア';
+    if (fitId === 'hikichigai') {
+        genkanName = '玄関引違戸';
+        op.type = 'ENTRANCE_DOOR';
+        op.leafCount = 2;
+        if (isNewPlacement && (!op.widthMm || op.widthMm < 1200)) {
+            op.widthMm = 1650;
+        }
+    } else if (fitId === 'katabiki' || fitId === 'hikido' || fitId === 'genkan_slide') {
+        genkanName = '玄関片引戸';
+        op.type = 'ENTRANCE_DOOR';
+        op.leafCount = 1;
+        if (isNewPlacement && (!op.widthMm || op.widthMm === 800 || op.widthMm === 1650)) {
+            op.widthMm = 1200;
+        }
+    } else if (fitId === 'oyako') {
+        genkanName = '玄関親子ドア';
+        op.type = 'ENTRANCE_DOOR';
+        op.leafCount = 2;
+        if (isNewPlacement && (!op.widthMm || op.widthMm < 1100)) {
+            op.widthMm = 1200;
+        }
+    } else if (fitId === 'ryouhiraki') {
+        genkanName = '玄関両開ドア';
+        op.type = 'ENTRANCE_DOOR';
+        op.leafCount = 2;
+        if (isNewPlacement && (!op.widthMm || op.widthMm < 1300)) {
+            op.widthMm = 1600;
+        }
+    } else {
+        // katahiraki / hiraki
+        genkanName = '玄関ドア';
+        op.type = 'ENTRANCE_DOOR';
+        op.leafCount = 1;
+        if (isNewPlacement && (!op.widthMm || op.widthMm === 800 || op.widthMm === 1650)) {
+            op.widthMm = 910;
+        }
+    }
+
+    op.widthP = +((op.widthMm || 910) / pitch).toFixed(3);
+    op.leafWidthMm = Math.round((op.widthMm || 910) / (op.leafCount || 1));
+    op.label = `${genkanName} (W${op.widthMm}×H${op.heightMm})`;
+    return true;
+}
+window.applyEntranceOpeningAttributes = applyEntranceOpeningAttributes;
+
 function placeOpeningAt(wx, wy) {
     const fl = state.floors[state.currentFloor];
     const pitch = state.modulePitch || 910;
@@ -191,6 +338,7 @@ function placeOpeningAt(wx, wy) {
             y: target.y,
             orient: target.orient,
             flip: !!cp.flip,
+            flipX: !!cp.flipX,
             widthMm: cp.widthMm,
             heightMm: cp.heightMm,
             sillMm: cp.sillMm || 0,
@@ -276,7 +424,7 @@ function placeOpeningAt(wx, wy) {
     const newOp = {
         id: uid(),
         category: isWin ? 'window' : 'door',
-        type: isWin ? 'WINDOW' : (doorFit === 'katabiraki' || doorFit === 'hiraki' ? 'SWING_DOOR' : 'SLIDING_DOOR'),
+        type: isWin ? 'WINDOW' : (doorFit === 'katabiraki' || doorFit === 'hiraki' || doorFit === 'katahiraki' ? 'SWING_DOOR' : 'SLIDING_DOOR'),
         sashType: fitId,
         doorFit: doorFit,
         leafCount: leafCount,
@@ -285,6 +433,7 @@ function placeOpeningAt(wx, wy) {
         y: target.y,
         orient: target.orient,
         flip: false,
+        flipX: false,
         widthMm: widthMm,
         heightMm: heightMm,
         sillMm: sillMm,
@@ -292,6 +441,18 @@ function placeOpeningAt(wx, wy) {
         label: label,
         isWin: isWin
     };
+
+    // 玄関・玄関土間の外壁に引違い・片開き・片引き等を設置した場合は「玄関引違戸」「玄関ドア」「玄関片引戸」へ自動設定
+    if (applyEntranceOpeningAttributes(newOp, fl, true)) {
+        // 幅が玄関標準幅に変わった場合の重なり再チェック（重なる場合は元の幅を維持）
+        if (checkOpeningOverlap(state.currentFloor, newOp.x, newOp.y, newOp.orient, newOp.widthP, null)) {
+            newOp.widthMm = widthMm;
+            newOp.widthP = widthP;
+            newOp.leafWidthMm = Math.round(widthMm / (newOp.leafCount || 1));
+            newOp.label = newOp.label.replace(/\(W\d+×/, `(W${widthMm}×`);
+        }
+        label = newOp.label;
+    }
 
     fl.openings.push(newOp);
     state.selectedItem = { kind: 'opening', id: newOp.id, floor: state.currentFloor };
@@ -311,13 +472,60 @@ function flipLastOrSelectedOpening() {
         op = fl.openings[fl.openings.length - 1];
     }
     if (op) {
-        op.flip = !op.flip;
+        // 4方向順送り：(flip:false, flipX:false) -> (flip:false, flipX:true) -> (flip:true, flipX:false) -> (flip:true, flipX:true)
+        const curState = (op.flip ? 2 : 0) + (op.flipX ? 1 : 0);
+        const nextState = (curState + 1) % 4;
+        op.flip = (nextState & 2) !== 0;
+        op.flipX = (nextState & 1) !== 0;
         saveHistorySnapshot();
+        if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
         request2DRedraw();
         if (typeof rebuild3DScene === 'function') rebuild3DScene();
-        showToast('建具の開閉方向（左右・内外）を反転しました');
+        showToast(`建具の向きを4方向順送り切替しました（上下/内外:${op.flip ? '反転' : '標準'}・左右/引込:${op.flipX ? '反転' : '標準'}）`);
     }
 }
+
+/**
+ * 片引き戸・片開き戸・建具の個別軸反転（'x': 画面の左右反転、'y': 画面の上下反転）
+ * ※垂直壁 (orient === 'v') に配置されている建具は90°回転しているため、
+ *   画面上の「↔ 左右反転」ボタンを押した時は壁の表裏(op.flip)を反転し、
+ *   画面上の「↕ 上下反転」ボタンを押した時は壁に沿った引き込み向き(op.flipX)を反転することで、
+ *   水平壁でも垂直壁でも常に画面の見た目の「上下」「左右」と100%一致して反転する！
+ */
+function flipSelectedOpeningAxis(axis) {
+    const fl = state.floors[state.currentFloor];
+    let op = null;
+    if (state.selectedItem && state.selectedItem.kind === 'opening') {
+        op = fl.openings.find(o => o.id === state.selectedItem.id);
+    } else if (fl.openings.length > 0) {
+        op = fl.openings[fl.openings.length - 1];
+    }
+    if (!op) return;
+
+    const isVertWall = (op.orient === 'v');
+    if (axis === 'x') {
+        // 画面の左右方向を反転
+        if (isVertWall) {
+            op.flip = !op.flip;
+        } else {
+            op.flipX = !op.flipX;
+        }
+    } else {
+        // 画面の上下方向を反転
+        if (isVertWall) {
+            op.flipX = !op.flipX;
+        } else {
+            op.flip = !op.flip;
+        }
+    }
+
+    saveHistorySnapshot();
+    if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
+    request2DRedraw();
+    if (typeof rebuild3DScene === 'function') rebuild3DScene();
+    showToast(`建具を${axis === 'x' ? '左右反転' : '上下反転'}しました`);
+}
+window.flipSelectedOpeningAxis = flipSelectedOpeningAxis;
 
 /**
  * P1-3: 開口部が乗っている壁（または部屋外周辺）の始点・終点と、壁端からの距離(mm)を算出
@@ -568,30 +776,82 @@ function updatePointerStatusBadge(e) {
 }
 
 let activeTouchCount = 0;
+const activeTouchPointers2D = new Map();
+let activePenPointerId = null;
+let lastPenActivityTime = 0;
+const PEN_COOLDOWN_MS = 380; // Apple Pencil接地解除直後の手のひら遅延タッチ誤作動を防ぐ保護時間
+
+function isPenCurrentlyActiveOrCoolingDown() {
+    const now = Date.now();
+    // 万が一 pointerup を取りこぼした場合でも 600ms 以上ペン通信がなければ安全にロック解除
+    if (activePenPointerId !== null && (now - lastPenActivityTime) > 600) {
+        activePenPointerId = null;
+    }
+    if (activePenPointerId !== null) return true;
+    return (now - lastPenActivityTime) < PEN_COOLDOWN_MS;
+}
 
 canvas2d.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    try { canvas2d.setPointerCapture(e.pointerId); } catch (_) { }
-    updatePointerStatusBadge(e);
-
-    if (e.pointerType === 'touch') {
-        activeTouchCount++;
+    // ※ iPad Safari でマルチタッチ（2本指ピンチ・2本指移動）を阻害しないよう、touch ポインターには setPointerCapture を行わない
+    if (e.pointerType !== 'touch') {
+        try { canvas2d.setPointerCapture(e.pointerId); } catch (_) { }
     }
+    updatePointerStatusBadge(e);
 
     const rect = canvas2d.getBoundingClientRect();
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
+
+    // 🖊️ Apple Pencil最優先ガード：ペンが実際に画面に接地したら即座にペンIDを記録し、進行中の指タッチ/ピンチ/パンを強制解除
+    if (e.pointerType === 'pen') {
+        activePenPointerId = e.pointerId;
+        lastPenActivityTime = Date.now();
+        activeTouchPointers2D.clear();
+        activeTouchCount = 0;
+        if (state.dragAction && (state.dragAction.type === 'pinch' || state.dragAction.type === 'pan')) {
+            state.dragAction = null;
+        }
+    } else if (e.pointerType === 'touch') {
+        // ペン筆記中またはペンを離してから380ms以内の指・手のひら接触は無視（ペン誤作動防止を最優先）
+        if (isPenCurrentlyActiveOrCoolingDown()) {
+            return;
+        }
+        // ※ iPad Safari の指タッチは e.width / e.height が約40〜45pxとなるため、width > 30 による遮断は行わず全指タッチを登録
+        activeTouchPointers2D.set(e.pointerId, { sx, sy });
+        activeTouchCount = activeTouchPointers2D.size;
+
+        // 🤏 2本指ピンチイン・ピンチアウト＆2本指画面移動（パン）開始判定
+        if (activeTouchPointers2D.size >= 2) {
+            const pts = Array.from(activeTouchPointers2D.values());
+            const dist = Math.max(12, Math.hypot(pts[0].sx - pts[1].sx, pts[0].sy - pts[1].sy));
+            const midSX = (pts[0].sx + pts[1].sx) / 2;
+            const midSY = (pts[0].sy + pts[1].sy) / 2;
+            const anchorWorld = screenToWorldP(midSX, midSY);
+            // 1本指目で開始しかけていた壁クリックやドラッグ作図があれば安全にキャンセルしてピンチ＆移動へ移行
+            state.wallClickStart = null;
+            state.dragAction = {
+                type: 'pinch',
+                startDist: dist,
+                startZoom: state.cam2d.zoom,
+                anchorWorldX: anchorWorld.x,
+                anchorWorldY: anchorWorld.y
+            };
+            request2DRedraw();
+            return;
+        }
+    }
+
     const worldPos = screenToWorldP(sx, sy);
     const snappedX = snapP(worldPos.x);
     const snappedY = snapP(worldPos.y);
     state.lastHoverWorld = { x: snappedX, y: snappedY };
 
     // 🖐️ パームリジェクション判定：
-    // 1. ペン専用モード時の指タッチ (e.pointerType === 'touch')
-    // 2. タブレットで手のひら（接触面積 width/height が 28px 超の大きな接触面）が触れた場合
-    // 3. 2本指以上のマルチタッチ
-    const isLargePalmTouch = (e.pointerType === 'touch' && ((e.width && e.width > 28) || (e.height && e.height > 28)));
-    if ((state.stylusOnlyMode && e.pointerType === 'touch') || isLargePalmTouch || activeTouchCount >= 2) {
+    // 1. ペン専用モード時の1本指タッチ (e.pointerType === 'touch') ➔ 画面パン移動（2本指になれば上のpinchへ自動昇格）
+    // 2. 2本指以上のマルチタッチ
+    if ((state.stylusOnlyMode && e.pointerType === 'touch') || activeTouchCount >= 2) {
+        state.wallClickStart = null;
         state.dragAction = {
             type: 'pan',
             startSX: sx,
@@ -679,7 +939,7 @@ canvas2d.addEventListener('pointerdown', (e) => {
         }
     }
 
-    // 4. 空間ツール（部屋、吹き抜け、玄関土間、小上り、畳、中庭、天井）
+    // 4. 空間ツール（部屋、吹き抜け、玄関土間、小上り、畳、中庭、バルコニー、天井）
     const spaceToolMap = {
         'room': state.subRoomType || 'LDK',
         'fukinuke': 'VOID',
@@ -687,12 +947,47 @@ canvas2d.addEventListener('pointerdown', (e) => {
         'koagari': 'KOAGARI',
         'tatami': 'TATAMI',
         'nakaniwa': 'NAKANIWA',
+        'balcony': 'BALCONY',
         'tenjo': 'TENJO'
     };
     if (spaceToolMap[state.activeTool]) {
+        const targetRoomType = spaceToolMap[state.activeTool];
+        if (state.roomDrawShape === 'polygon') {
+            if (!Array.isArray(state.roomPolyPoints)) state.roomPolyPoints = [];
+            if (!Array.isArray(state.roomPolyStepCounts)) state.roomPolyStepCounts = [];
+            const pts = state.roomPolyPoints;
+            const useArc = (state.roomPolyEdgeMode === 'arc') && pts.length >= 1 && typeof window.buildWallArcPoints === 'function';
+            if (pts.length >= 3 && Math.hypot(pts[0].x - snappedX, pts[0].y - snappedY) < 0.35) {
+                if (useArc) {
+                    const lastPt = pts[pts.length - 1];
+                    const arcInfo = window.buildWallArcPoints(lastPt.x, lastPt.y, pts[0].x, pts[0].y, state.roomPolyArcPreset || 'quarter', !!state.roomPolyArcFlip);
+                    const midPts = (arcInfo.points || []).slice(1, -1);
+                    midPts.forEach(p => pts.push(p));
+                }
+                finishRoomPolygon(targetRoomType);
+                return;
+            }
+            if (useArc) {
+                const prevPt = pts[pts.length - 1];
+                if (Math.hypot(prevPt.x - snappedX, prevPt.y - snappedY) >= 0.05) {
+                    const arcInfo = window.buildWallArcPoints(prevPt.x, prevPt.y, snappedX, snappedY, state.roomPolyArcPreset || 'quarter', !!state.roomPolyArcFlip);
+                    const addPts = (arcInfo.points || []).slice(1);
+                    addPts.forEach(p => pts.push(p));
+                    state.roomPolyStepCounts.push(addPts.length);
+                }
+            } else {
+                pts.push({ x: snappedX, y: snappedY });
+                state.roomPolyStepCounts.push(1);
+            }
+            const rtLabel = (ROOM_TYPES[targetRoomType] && ROOM_TYPES[targetRoomType].label) || '部屋';
+            showToast(`${rtLabel}の頂点 ${pts.length} 点目を追加（始点タップまたは「✔ 確定」で作成）`);
+            if (typeof renderSubToolbar === 'function') renderSubToolbar();
+            request2DRedraw();
+            return;
+        }
         state.dragAction = {
             type: 'room',
-            roomType: spaceToolMap[state.activeTool],
+            roomType: targetRoomType,
             startX: snappedX,
             startY: snappedY,
             curX: snappedX,
@@ -746,16 +1041,17 @@ canvas2d.addEventListener('pointerdown', (e) => {
         return;
     }
 
-    // 8. 壁4種ツール（壁 / たれ壁 / 腰壁 / 上り框 ＆ 斜め壁モード対応）
+    // 8. 壁4種ツール（壁 / たれ壁 / 腰壁 / 上り框 ＆ 直交・斜め・円弧(R)モード対応）
     if (state.activeTool === 'wall') {
         const wType = state.subWallType || 'wall';
+        const drawShape = state.wallDrawShape || (state.diagonalWallMode ? 'diagonal' : 'ortho');
         if (state.wallClickStart) {
             const x1 = state.wallClickStart.x;
             const y1 = state.wallClickStart.y;
             const dx = Math.abs(snappedX - x1);
             const dy = Math.abs(snappedY - y1);
             let x2, y2;
-            if (state.diagonalWallMode) {
+            if (drawShape === 'diagonal' || drawShape === 'arc') {
                 x2 = snappedX;
                 y2 = snappedY;
             } else {
@@ -764,28 +1060,11 @@ canvas2d.addEventListener('pointerdown', (e) => {
             }
 
             if (x1 !== x2 || y1 !== y2) {
-                let initH = 2450;
-                if (wType === 'koshikabe') initH = 1000;
-                else if (wType === 'tarekabe') initH = 550;
-                else if (wType === 'agarikamachi') initH = 180;
-                fl.walls.push({
-                    id: uid(),
-                    x1: x1,
-                    y1: y1,
-                    x2: x2,
-                    y2: y2,
-                    wallType: wType,
-                    heightMm: initH
-                });
-                saveHistorySnapshot();
-                if (typeof triggerAutoRoomDetection === 'function') triggerAutoRoomDetection();
-                const wLabel = (Array.isArray(window.WALL_SUBTYPES) ? window.WALL_SUBTYPES.find(w => w.id === wType)?.label : null) || '壁';
-                showToast(`${wLabel}を作成しました`);
+                commitWallDrawSegmentOrArc(fl, wType, x1, y1, x2, y2);
             }
             state.wallClickStart = null;
             state.dragAction = null;
             request2DRedraw();
-            if (typeof rebuild3DScene === 'function') rebuild3DScene();
             return;
         } else {
             state.wallClickStart = { x: snappedX, y: snappedY };
@@ -908,16 +1187,30 @@ function placeFixtureOnCanvas(snappedX, snappedY) {
         label = ft.label;
     }
 
-    const rot = state.subFixtureRot || 0;
+    let rot = (((state.subFixtureRot || 0) % 360) + 360) % 360;
     let finalWP = (rot === 90 || rot === 270) ? hP : wP;
     let finalHP = (rot === 90 || rot === 270) ? wP : hP;
+    const isKitchenL = (cat === 'KITCHEN_L') || (fxData && fxData.kitchenType === 'L');
 
     let placeX = snappedX;
     let placeY = snappedY;
-    const wallSnap = findNearestWallForFixture(snappedX, snappedY, finalWP, finalHP);
+    let didWallSnap = false;
+    const wallSnap = findNearestWallForFixture(snappedX, snappedY, finalWP, finalHP, isKitchenL, rot, cat);
     if (wallSnap) {
+        didWallSnap = true;
         placeX = wallSnap.x;
         placeY = wallSnap.y;
+        if (wallSnap.autoRot !== undefined && !state.subFixtureRotManual) {
+            rot = wallSnap.autoRot;
+            finalWP = (rot === 90 || rot === 270) ? hP : wP;
+            finalHP = (rot === 90 || rot === 270) ? wP : hP;
+            // 新しい finalWP / finalHP で壁またはコーナー座標を再計算してピタッと吸着させる
+            const resnap = findNearestWallForFixture(snappedX, snappedY, finalWP, finalHP, isKitchenL, rot, cat);
+            if (resnap) {
+                placeX = resnap.x;
+                placeY = resnap.y;
+            }
+        }
     }
 
     const newFx = {
@@ -930,8 +1223,12 @@ function placeFixtureOnCanvas(snappedX, snappedY) {
         h: finalHP,
         wMm: (rot === 90 || rot === 270) ? dMm : wMm,
         dMm: (rot === 90 || rot === 270) ? wMm : dMm,
+        baseWMm: wMm,
+        baseDMm: dMm,
         hMm: hMm,
         rot: rot,
+        flipX: !!state.subFixtureFlipX,
+        flipY: !!state.subFixtureFlipY,
         label: label,
         kHeight: fxData.kHeight || 850,
         vHeight: fxData.vHeight || 800,
@@ -945,91 +1242,106 @@ function placeFixtureOnCanvas(snappedX, snappedY) {
     if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
     request2DRedraw();
     if (typeof rebuild3DScene === 'function') rebuild3DScene();
-    showToast(`${label} を壁に自動吸着配置しました`);
+    showToast(didWallSnap ? `${label} を壁に吸着配置しました` : `${label} を指定位置に配置しました`);
 }
 
-function findNearestWallForFixture(curX, curY, wP, hP) {
+function findNearestWallForFixture(curX, curY, wP, hP, isCornerFixture = false, currentRot = 0, fixtureCategory = '') {
     const fl = state.floors[state.currentFloor];
     if (!fl) return null;
+    if (state.subFixtureWallSnap === false) return null;
+
+    // ダイニングセット・ソファ・ベッド・アイランドキッチン等の自立家具は、部屋中央へ意図通り置けるよう壁際ごく近く(0.28P)以外は強制吸着しない
+    const cat = fixtureCategory || state.subFixtureCategory || '';
+    const isIslandKitchen = (cat === 'KITCHEN' && state.subKitchenType === 'ISLAND');
+    const isFreestandingFurniture = isIslandKitchen || ['DINING_SET', 'SOFA', 'BED_DOUBLE', 'BED_SINGLE', 'DESK'].includes(cat);
+
     const wallThickM = 0.13;
     const scaleP = (state.modulePitch || 910) / 1000;
     const halfWallP = +((wallThickM / 2) / scaleP).toFixed(3);
-    const snapDistanceThreshold = 1.35;
+    const snapDistanceThreshold = isCornerFixture ? 0.95 : (isFreestandingFurniture ? 0.25 : 0.45);
 
-    let bestSnap = null;
-    let minDistance = snapDistanceThreshold;
+    let bestHoriz = null;
+    let minHorizDist = snapDistanceThreshold;
+    let bestVert = null;
+    let minVertDist = snapDistanceThreshold;
+
     const centerX = curX + wP / 2;
     const centerY = curY + hP / 2;
+
+    const checkHorizEdge = (edgeY, x1, x2, wallRef) => {
+        const minX = Math.min(x1, x2);
+        const maxX = Math.max(x1, x2);
+        if (curX + wP >= minX - 0.35 && curX <= maxX + 0.35) {
+            const dist = Math.min(Math.abs(curY - edgeY), Math.abs((curY + hP) - edgeY), Math.abs(centerY - edgeY));
+            if (dist < minHorizDist) {
+                minHorizDist = dist;
+                if (centerY >= edgeY) {
+                    bestHoriz = { x: curX, y: +(edgeY + halfWallP).toFixed(3), side: 'top', wall: wallRef, rot: 0, autoRot: 0, dist };
+                } else {
+                    bestHoriz = { x: curX, y: +(edgeY - halfWallP - hP).toFixed(3), side: 'bottom', wall: wallRef, rot: 180, autoRot: 180, dist };
+                }
+            }
+        }
+    };
+
+    const checkVertEdge = (edgeX, y1, y2, wallRef) => {
+        const minY = Math.min(y1, y2);
+        const maxY = Math.max(y1, y2);
+        if (curY + hP >= minY - 0.35 && curY <= maxY + 0.35) {
+            const dist = Math.min(Math.abs(curX - edgeX), Math.abs((curX + wP) - edgeX), Math.abs(centerX - edgeX));
+            if (dist < minVertDist) {
+                minVertDist = dist;
+                if (centerX >= edgeX) {
+                    // 西壁(左壁)に背面を付ける = 270°回転 (背面が左壁側、正面が右向き)
+                    bestVert = { x: +(edgeX + halfWallP).toFixed(3), y: curY, side: 'left', wall: wallRef, rot: 270, autoRot: 270, dist };
+                } else {
+                    // 東壁(右壁)に背面を付ける = 90°回転 (背面が右壁側、正面が左向き)
+                    bestVert = { x: +(edgeX - halfWallP - wP).toFixed(3), y: curY, side: 'right', wall: wallRef, rot: 90, autoRot: 90, dist };
+                }
+            }
+        }
+    };
 
     if (fl.walls && fl.walls.length > 0) {
         fl.walls.forEach(wl => {
             const isHoriz = Math.abs(wl.y1 - wl.y2) < 0.05;
-            if (isHoriz) {
-                const minWlX = Math.min(wl.x1, wl.x2);
-                const maxWlX = Math.max(wl.x1, wl.x2);
-                if (curX + wP >= minWlX - 0.4 && curX <= maxWlX + 0.4) {
-                    const distToWall = Math.min(Math.abs(curY - wl.y1), Math.abs((curY + hP) - wl.y1), Math.abs(centerY - wl.y1));
-                    if (distToWall < minDistance) {
-                        minDistance = distToWall;
-                        if (centerY >= wl.y1) {
-                            bestSnap = { x: curX, y: +(wl.y1 + halfWallP).toFixed(3), side: 'top', wall: wl, rot: 0 };
-                        } else {
-                            bestSnap = { x: curX, y: +(wl.y1 - halfWallP - hP).toFixed(3), side: 'bottom', wall: wl, rot: 180 };
-                        }
-                    }
-                }
-            } else {
-                const minWlY = Math.min(wl.y1, wl.y2);
-                const maxWlY = Math.max(wl.y1, wl.y2);
-                if (curY + hP >= minWlY - 0.4 && curY <= maxWlY + 0.4) {
-                    const distToWall = Math.min(Math.abs(curX - wl.x1), Math.abs((curX + wP) - wl.x1), Math.abs(centerX - wl.x1));
-                    if (distToWall < minDistance) {
-                        minDistance = distToWall;
-                        if (centerX >= wl.x1) {
-                            bestSnap = { x: +(wl.x1 + halfWallP).toFixed(3), y: curY, side: 'left', wall: wl, rot: 90 };
-                        } else {
-                            bestSnap = { x: +(wl.x1 - halfWallP - wP).toFixed(3), y: curY, side: 'right', wall: wl, rot: 270 };
-                        }
-                    }
-                }
-            }
+            const isVert = Math.abs(wl.x1 - wl.x2) < 0.05;
+            if (isHoriz) checkHorizEdge(wl.y1, wl.x1, wl.x2, wl);
+            else if (isVert) checkVertEdge(wl.x1, wl.y1, wl.y2, wl);
         });
     }
 
     if (fl.rooms && fl.rooms.length > 0) {
         fl.rooms.forEach(rm => {
-            const edges = [
-                { isHoriz: true, y: rm.y, x1: rm.x, x2: rm.x + rm.w, side: 'top' },
-                { isHoriz: true, y: rm.y + rm.h, x1: rm.x, x2: rm.x + rm.w, side: 'bottom' },
-                { isHoriz: false, x: rm.x, y1: rm.y, y2: rm.y + rm.h, side: 'left' },
-                { isHoriz: false, x: rm.x + rm.w, y1: rm.y, y2: rm.y + rm.h, side: 'right' }
-            ];
-            edges.forEach(ed => {
-                if (ed.isHoriz) {
-                    if (curX + wP >= ed.x1 - 0.4 && curX <= ed.x2 + 0.4) {
-                        const dist = Math.min(Math.abs(curY - ed.y), Math.abs((curY + hP) - ed.y), Math.abs(centerY - ed.y));
-                        if (dist < minDistance) {
-                            minDistance = dist;
-                            bestSnap = centerY >= ed.y
-                                ? { x: curX, y: +(ed.y + halfWallP).toFixed(3), side: 'top', rot: 0 }
-                                : { x: curX, y: +(ed.y - halfWallP - hP).toFixed(3), side: 'bottom', rot: 180 };
-                        }
-                    }
-                } else {
-                    if (curY + hP >= ed.y1 - 0.4 && curY <= ed.y2 + 0.4) {
-                        const dist = Math.min(Math.abs(curX - ed.x), Math.abs((curX + wP) - ed.x), Math.abs(centerX - ed.x));
-                        if (dist < minDistance) {
-                            minDistance = dist;
-                            bestSnap = centerX >= ed.x
-                                ? { x: +(ed.x + halfWallP).toFixed(3), y: curY, side: 'left', rot: 90 }
-                                : { x: +(ed.x - halfWallP - wP).toFixed(3), y: curY, side: 'right', rot: 270 };
-                        }
-                    }
-                }
-            });
+            checkHorizEdge(rm.y, rm.x, rm.x + rm.w, null);
+            checkHorizEdge(rm.y + rm.h, rm.x, rm.x + rm.w, null);
+            checkVertEdge(rm.x, rm.y, rm.y + rm.h, null);
+            checkVertEdge(rm.x + rm.w, rm.y, rm.y + rm.h, null);
         });
     }
-    return bestSnap;
+
+    // L型キッチンなどのコーナー設備：水平壁（上/下）と垂直壁（左/右）の両方が近くにあれば2面同時吸着（コーナー吸着）！
+    if (isCornerFixture && bestHoriz && bestVert) {
+        // 吸着した壁コーナーの向き（左上=0°, 右上=90°, 右下=180°, 左下=270°）を算出
+        let autoRot = currentRot || 0;
+        if (bestHoriz.side === 'top' && bestVert.side === 'left') autoRot = 0;       // ↖北西角
+        else if (bestHoriz.side === 'top' && bestVert.side === 'right') autoRot = 90;  // ↗北東角
+        else if (bestHoriz.side === 'bottom' && bestVert.side === 'right') autoRot = 180; // ↘南東角
+        else if (bestHoriz.side === 'bottom' && bestVert.side === 'left') autoRot = 270;  // ↙南西角
+
+        return {
+            x: bestVert.x,
+            y: bestHoriz.y,
+            side: `${bestHoriz.side}_${bestVert.side}`,
+            rot: autoRot,
+            autoRot: autoRot
+        };
+    }
+
+    if (bestHoriz && bestVert) {
+        return bestHoriz.dist <= bestVert.dist ? bestHoriz : bestVert;
+    }
+    return bestHoriz || bestVert;
 }
 
 // 📝 メモ注釈ツールのポインターダウン処理
@@ -1301,11 +1613,25 @@ function tryStartSelectOrModifyInteraction(wx, wy, onlyHitExistingOfSameToolType
     }
 
     // 3c. Hit-test Dedicated Stairs (階段)
+    // ※上の階で階段の1〜2段目などの上に床（収納・クローゼット・廊下・居室等）が貼られている範囲では、
+    //   階段ツール選択中を除き「部屋のプロパティ・範囲」の選択を優先する
     if (!onlyHitExistingOfSameToolType || state.activeTool === 'stair') {
         const stairs = fl.stairs || [];
         for (let i = stairs.length - 1; i >= 0; i--) {
             const st = normalizeStairObject(stairs[i]);
             if (wx >= st.x && wx <= st.x + st.w && wy >= st.y && wy <= st.y + st.h) {
+                if (state.activeTool !== 'stair' && typeof window.getRoomsMaskingUpperStair === 'function') {
+                    const maskingRooms = window.getRoomsMaskingUpperStair(fl, st);
+                    const coveredByFloorRoom = maskingRooms.some(rm => {
+                        if (Array.isArray(rm.points) && rm.points.length >= 3 && window.RoomDetector && typeof window.RoomDetector.isPointInsidePolygon === 'function') {
+                            return window.RoomDetector.isPointInsidePolygon({ x: wx, y: wy }, rm.points);
+                        }
+                        return (wx >= rm.x && wx <= rm.x + rm.w && wy >= rm.y && wy <= rm.y + rm.h);
+                    });
+                    if (coveredByFloorRoom) {
+                        continue; // この座標は上の階の部屋（床）範囲が優先されるため、Step 5の部屋選択へ委譲
+                    }
+                }
                 state.selectedItem = { kind: 'stair', id: st.id, floor: state.currentFloor };
                 state.dragAction = {
                     type: 'move_box',
@@ -1335,13 +1661,14 @@ function tryStartSelectOrModifyInteraction(wx, wy, onlyHitExistingOfSameToolType
     }
 
     // 4b. Hit-test Walls（点と線分の最短距離で壁を選択し、そのままドラッグで平行移動＆接続壁自動追随）
+    // ※逆順走査時は d < bestDist - 1e-4 とすることで、同距離の場合は配列末尾（後から描かれた新しい壁）を最優先で選択
     if (fl.walls && fl.walls.length > 0) {
         let bestWall = null;
         let bestDist = 0.28;
         for (let i = fl.walls.length - 1; i >= 0; i--) {
             const wl = fl.walls[i];
             const d = distPointToSegment(wx, wy, wl.x1, wl.y1, wl.x2, wl.y2);
-            if (d <= bestDist) {
+            if (d < bestDist - 1e-4) {
                 bestDist = d;
                 bestWall = wl;
             }
@@ -1401,6 +1728,57 @@ canvas2d.addEventListener('pointermove', (e) => {
     const rect = canvas2d.getBoundingClientRect();
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
+
+    if (e.pointerType === 'pen') {
+        // ホバー移動（buttons === 0 かつ pressure === 0）では activePenPointerId をロックしない（接地中のみ更新）
+        if (e.buttons > 0 || (typeof e.pressure === 'number' && e.pressure > 0)) {
+            activePenPointerId = e.pointerId;
+            lastPenActivityTime = Date.now();
+        }
+    } else if (e.pointerType === 'touch') {
+        // ペン使用中またはクールダウン中のタッチ移動は完全無視
+        if (isPenCurrentlyActiveOrCoolingDown()) {
+            return;
+        }
+        activeTouchPointers2D.set(e.pointerId, { sx, sy });
+        activeTouchCount = activeTouchPointers2D.size;
+        // 2本指ピンチイン・ピンチアウトによる2D拡大縮小＋中点ドラッグによる図面パン移動
+        if (activeTouchPointers2D.size >= 2) {
+            e.preventDefault();
+            const pts = Array.from(activeTouchPointers2D.values());
+            const dist = Math.max(12, Math.hypot(pts[0].sx - pts[1].sx, pts[0].sy - pts[1].sy));
+            const midSX = (pts[0].sx + pts[1].sx) / 2;
+            const midSY = (pts[0].sy + pts[1].sy) / 2;
+
+            if (!state.dragAction || state.dragAction.type !== 'pinch') {
+                const anchorWorld = screenToWorldP(midSX, midSY);
+                state.wallClickStart = null;
+                state.dragAction = {
+                    type: 'pinch',
+                    startDist: dist,
+                    startZoom: state.cam2d.zoom,
+                    anchorWorldX: anchorWorld.x,
+                    anchorWorldY: anchorWorld.y
+                };
+                return;
+            }
+
+            const pDrag = state.dragAction;
+            if (pDrag.startDist > 8 && dist > 8) {
+                const scaleFactor = dist / pDrag.startDist;
+                const nextZoom = Math.max(16, Math.min(150, pDrag.startZoom * scaleFactor));
+                state.cam2d.zoom = nextZoom;
+                // ピンチ開始時の2指中点ワールド座標が常に現在の2指中点スクリーン座標の下に来るようカメラ中心を補正（拡大縮小と2本指パン移動を同時実行）
+                const cx = rect.width / 2;
+                const cy = rect.height / 2;
+                state.cam2d.x = pDrag.anchorWorldX - (midSX - cx) / nextZoom;
+                state.cam2d.y = pDrag.anchorWorldY - (midSY - cy) / nextZoom;
+                request2DRedraw();
+            }
+            return;
+        }
+    }
+
     const worldPos = screenToWorldP(sx, sy);
     const snappedX = snapP(worldPos.x);
     const snappedY = snapP(worldPos.y);
@@ -1410,6 +1788,9 @@ canvas2d.addEventListener('pointermove', (e) => {
         if (state.wallClickStart || (state.polyPoints && state.polyPoints.length > 0) || state.activeTool === 'fixture' || state.activeTool === 'pillar' || state.activeTool === 'stair') {
             request2DRedraw();
         }
+        return;
+    }
+    if (state.dragAction.type === 'pinch') {
         return;
     }
     e.preventDefault();
@@ -1447,7 +1828,8 @@ canvas2d.addEventListener('pointermove', (e) => {
         if (drag.curY === drag.startY) drag.curY += minSize;
         request2DRedraw();
     } else if (drag.type === 'wall') {
-        if (state.diagonalWallMode) {
+        const drawShape = state.wallDrawShape || (state.diagonalWallMode ? 'diagonal' : 'ortho');
+        if (drawShape === 'diagonal' || drawShape === 'arc') {
             drag.curX = snappedX;
             drag.curY = snappedY;
         } else {
@@ -1532,8 +1914,20 @@ canvas2d.addEventListener('pointermove', (e) => {
         const t = drag.target;
         const oldX = t.x;
         const oldY = t.y;
-        t.x = snapP(worldPos.x - drag.offsetX);
-        t.y = snapP(worldPos.y - drag.offsetY);
+        let nextX = snapP(worldPos.x - drag.offsetX);
+        let nextY = snapP(worldPos.y - drag.offsetY);
+        // 設備・家具をドラッグ移動中も壁・部屋コーナーにスマート吸着（壁自動吸着ONかつ壁際0.35P以内に近づいた場合）
+        if (state.selectedItem && state.selectedItem.kind === 'fixture' && state.subFixtureWallSnap !== false) {
+            const isKL = t.type === 'KITCHEN_L' || t.category === 'KITCHEN_L' || (t.fxData && t.fxData.kitchenType === 'L');
+            const wallSnap = findNearestWallForFixture(nextX, nextY, t.w, t.h, isKL, t.rot || 0, t.category || t.type);
+            if (wallSnap) {
+                const maxSnapDelta = isKL ? 0.48 : 0.35;
+                if (Math.abs(wallSnap.x - nextX) <= maxSnapDelta) nextX = wallSnap.x;
+                if (Math.abs(wallSnap.y - nextY) <= maxSnapDelta) nextY = wallSnap.y;
+            }
+        }
+        t.x = nextX;
+        t.y = nextY;
         const dx = t.x - oldX;
         const dy = t.y - oldY;
         if ((dx !== 0 || dy !== 0) && t.points && Array.isArray(t.points)) {
@@ -1575,6 +1969,7 @@ canvas2d.addEventListener('pointermove', (e) => {
             op.x = candidate.x;
             op.y = candidate.y;
             op.orient = candidate.orient;
+            applyEntranceOpeningAttributes(op, state.floors[state.currentFloor], false);
             request2DRedraw();
             if (typeof rebuild3DScene === 'function') rebuild3DScene();
         }
@@ -1600,8 +1995,31 @@ canvas2d.addEventListener('pointermove', (e) => {
 });
 
 canvas2d.addEventListener('pointerup', (e) => {
-    if (e && e.pointerType === 'touch') {
-        activeTouchCount = Math.max(0, activeTouchCount - 1);
+    if (e && e.pointerType === 'pen') {
+        if (activePenPointerId === e.pointerId) {
+            activePenPointerId = null;
+        }
+        lastPenActivityTime = Date.now();
+    } else if (e && e.pointerType === 'touch') {
+        activeTouchPointers2D.delete(e.pointerId);
+        activeTouchCount = activeTouchPointers2D.size;
+        if (state.dragAction && state.dragAction.type === 'pinch') {
+            if (activeTouchPointers2D.size === 1) {
+                // 2本指のうち1本を離した後は残りの1本指での滑らかなパンへ移行
+                const rem = Array.from(activeTouchPointers2D.values())[0];
+                state.dragAction = {
+                    type: 'pan',
+                    startSX: rem.sx,
+                    startSY: rem.sy,
+                    origCamX: state.cam2d.x,
+                    origCamY: state.cam2d.y
+                };
+            } else if (activeTouchPointers2D.size === 0) {
+                state.dragAction = null;
+            }
+            request2DRedraw();
+            return;
+        }
     }
     if (!state.dragAction) return;
     const drag = state.dragAction;
@@ -1669,32 +2087,20 @@ canvas2d.addEventListener('pointerup', (e) => {
     } else if (drag.type === 'wall') {
         if (drag.startX !== drag.curX || drag.startY !== drag.curY) {
             const wType = drag.wallType || state.subWallType || 'wall';
-            let initH = 2450;
-            if (wType === 'koshikabe') initH = 1000;
-            else if (wType === 'tarekabe') initH = 550;
-            else if (wType === 'agarikamachi') initH = 180;
-            fl.walls.push({
-                id: uid(),
-                x1: drag.startX,
-                y1: drag.startY,
-                x2: drag.curX,
-                y2: drag.curY,
-                wallType: wType,
-                heightMm: initH
-            });
+            commitWallDrawSegmentOrArc(fl, wType, drag.startX, drag.startY, drag.curX, drag.curY);
             state.wallClickStart = null;
-            saveHistorySnapshot();
-            if (typeof triggerAutoRoomDetection === 'function') triggerAutoRoomDetection();
-            if (typeof rebuild3DScene === 'function') rebuild3DScene();
-            const wLabel = (Array.isArray(window.WALL_SUBTYPES) ? window.WALL_SUBTYPES.find(w => w.id === wType)?.label : null) || '壁';
-            showToast(`${wLabel}を作成しました`);
             request2DRedraw();
         }
     } else if (drag.type === 'move_wall') {
         if (drag.moved) {
-            saveHistorySnapshot();
+            if (drag.wall) {
+                const synced = addWallWithOverwritePriority(fl, drag.wall);
+                if (synced && state.selectedItem && state.selectedItem.kind === 'wall') {
+                    state.selectedItem = { kind: 'wall', id: synced.id, floor: state.currentFloor };
+                }
+            }
             if (typeof triggerAutoRoomDetection === 'function') triggerAutoRoomDetection();
-            if (typeof rebuild3DScene === 'function') rebuild3DScene();
+            saveHistorySnapshot();
             showToast('壁を平行移動し、接続する壁と建具を追随させました');
         }
     } else if (drag.type !== 'pan') {
@@ -1719,27 +2125,114 @@ canvas2d.addEventListener('pointerleave', () => {
 });
 
 canvas2d.addEventListener('pointercancel', (e) => {
-    if (e && e.pointerType === 'touch') {
-        activeTouchCount = Math.max(0, activeTouchCount - 1);
+    if (e && e.pointerType === 'pen') {
+        if (activePenPointerId === e.pointerId) {
+            activePenPointerId = null;
+        }
+        lastPenActivityTime = Date.now();
+    } else if (e && e.pointerType === 'touch') {
+        activeTouchPointers2D.delete(e.pointerId);
+        activeTouchCount = activeTouchPointers2D.size;
     }
     state.lastHoverWorld = null;
     state.dragAction = null;
     request2DRedraw();
 });
 
-canvas2d.addEventListener('lostpointercapture', () => {
-    if (state.dragAction) {
+canvas2d.addEventListener('lostpointercapture', (e) => {
+    if (e && e.pointerType === 'pen' && activePenPointerId === e.pointerId) {
+        activePenPointerId = null;
+        lastPenActivityTime = Date.now();
+    }
+    // ※ touch ポインターは lostpointercapture で削除しない（iPad Safari マルチタッチ維持）
+    if (e && e.pointerType !== 'touch' && state.dragAction && state.dragAction.type !== 'pinch') {
         state.dragAction = null;
         request2DRedraw();
     }
 });
+
+// iPad / iOS Safari 用ネイティブ TouchEvent 2本指ピンチ拡大縮小＆2本指画面移動フォールバック
+// （PointerEvent 側で 2本指が捕捉されていない環境・タイミングでのみ排他的に動作し、二重適用を防止）
+canvas2d.addEventListener('touchstart', (e) => {
+    if (isPenCurrentlyActiveOrCoolingDown()) return;
+    if (e.touches && e.touches.length >= 2 && activeTouchPointers2D.size < 2) {
+        e.preventDefault();
+        const rect = canvas2d.getBoundingClientRect();
+        const t0 = e.touches[0], t1 = e.touches[1];
+        const sx0 = t0.clientX - rect.left, sy0 = t0.clientY - rect.top;
+        const sx1 = t1.clientX - rect.left, sy1 = t1.clientY - rect.top;
+        const dist = Math.max(12, Math.hypot(sx0 - sx1, sy0 - sy1));
+        const midSX = (sx0 + sx1) / 2;
+        const midSY = (sy0 + sy1) / 2;
+        const anchorWorld = screenToWorldP(midSX, midSY);
+        state.wallClickStart = null;
+        state.dragAction = {
+            type: 'pinch',
+            isNativeTouchFallback: true,
+            startDist: dist,
+            startZoom: state.cam2d.zoom,
+            anchorWorldX: anchorWorld.x,
+            anchorWorldY: anchorWorld.y
+        };
+        request2DRedraw();
+    }
+}, { passive: false });
+
+canvas2d.addEventListener('touchmove', (e) => {
+    if (isPenCurrentlyActiveOrCoolingDown()) return;
+    if (e.touches && e.touches.length >= 2 && activeTouchPointers2D.size < 2) {
+        e.preventDefault();
+        const rect = canvas2d.getBoundingClientRect();
+        const t0 = e.touches[0], t1 = e.touches[1];
+        const sx0 = t0.clientX - rect.left, sy0 = t0.clientY - rect.top;
+        const sx1 = t1.clientX - rect.left, sy1 = t1.clientY - rect.top;
+        const dist = Math.max(12, Math.hypot(sx0 - sx1, sy0 - sy1));
+        const midSX = (sx0 + sx1) / 2;
+        const midSY = (sy0 + sy1) / 2;
+        if (!state.dragAction || state.dragAction.type !== 'pinch') {
+            const anchorWorld = screenToWorldP(midSX, midSY);
+            state.wallClickStart = null;
+            state.dragAction = {
+                type: 'pinch',
+                isNativeTouchFallback: true,
+                startDist: dist,
+                startZoom: state.cam2d.zoom,
+                anchorWorldX: anchorWorld.x,
+                anchorWorldY: anchorWorld.y
+            };
+            return;
+        }
+        const pDrag = state.dragAction;
+        const scaleFactor = dist / Math.max(8, pDrag.startDist);
+        const nextZoom = Math.max(16, Math.min(150, pDrag.startZoom * scaleFactor));
+        state.cam2d.zoom = nextZoom;
+        const cx = rect.width / 2;
+        const cy = rect.height / 2;
+        state.cam2d.x = pDrag.anchorWorldX - (midSX - cx) / nextZoom;
+        state.cam2d.y = pDrag.anchorWorldY - (midSY - cy) / nextZoom;
+        request2DRedraw();
+    }
+}, { passive: false });
+
+canvas2d.addEventListener('touchend', (e) => {
+    if (e.touches && e.touches.length === 0) {
+        activeTouchPointers2D.clear();
+        activeTouchCount = 0;
+        if (state.dragAction && state.dragAction.type === 'pinch') {
+            state.dragAction = null;
+            request2DRedraw();
+        }
+    }
+}, { passive: true });
 
 canvas2d.addEventListener('contextmenu', (e) => {
     e.preventDefault();
 });
 
 window.addEventListener('blur', () => {
+    activeTouchPointers2D.clear();
     activeTouchCount = 0;
+    activePenPointerId = null;
     if (state.dragAction) {
         state.dragAction = null;
         request2DRedraw();
@@ -1896,12 +2389,15 @@ function updateSelectedRoomName(val, commit) {
     }
 }
 
-function applyRoomNameChip(label, type) {
+function applyRoomNameChip(label, type, levelMm) {
     const rm = findSelectedObject();
     if (!rm || !state.selectedItem || state.selectedItem.kind !== 'room') return;
     rm.customName = label;
     rm.name = label;
     if (type) rm.type = type;
+    if (typeof levelMm === 'number' && !isNaN(levelMm)) {
+        rm.levelMm = levelMm;
+    }
     const excludedTypes = ['VOID', 'BALCONY', 'PORCH', 'NAKANIWA', 'TENJO', 'TATAMI', 'KOAGARI'];
     if (!excludedTypes.includes(rm.type) && rm.excludeFloorArea === true) {
         rm.excludeFloorArea = false;
@@ -1912,8 +2408,28 @@ function applyRoomNameChip(label, type) {
     if (typeof updateAllMetricsAnd3D === 'function') updateAllMetricsAnd3D();
     if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
     request2DRedraw();
-    showToast(`部屋名を「${label}」に設定しました`);
+    showToast(`部屋名を「${label}」${rm.levelMm > 0 ? `（床高 FL+${rm.levelMm}mm）` : ''}に設定しました`);
 }
+
+function updateSelectedRoomLevelMm(newLevelMm) {
+    const rm = findSelectedObject();
+    if (!rm || !state.selectedItem || state.selectedItem.kind !== 'room') return;
+    const val = Math.max(0, Math.min(2000, parseInt(newLevelMm, 10) || 0));
+    rm.levelMm = val;
+    // 床高+700mm以上で未命名の「空間」だった場合はわかりやすいよう「階段上収納」に自動補完
+    if (val >= 500 && (!rm.customName || rm.customName === '空間') && (!rm.name || rm.name === '空間')) {
+        rm.customName = '階段上収納';
+        rm.name = '階段上収納';
+        if (!rm.type || rm.type === 'OTHER') rm.type = 'SHUNO';
+    }
+    saveHistorySnapshot();
+    if (typeof updateAllMetricsAnd3D === 'function') updateAllMetricsAnd3D();
+    if (typeof rebuild3DScene === 'function') rebuild3DScene();
+    if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
+    request2DRedraw();
+    showToast(val > 0 ? `🪜 部屋の床高さを FL+${val}mm（+${(val / 1000).toFixed(2)}m）に設定しました` : '部屋の床高さを標準床（FL+0mm）に戻しました');
+}
+window.updateSelectedRoomLevelMm = updateSelectedRoomLevelMm;
 
 function changeSelectedRoomType(newType) {
     const rm = findSelectedObject();
@@ -1950,21 +2466,79 @@ function toggleSelectedRoomFloorArea() {
     showToast(rm.excludeFloorArea ? 'この空間を延床面積から除外しました' : 'この空間を延床面積に算入しました');
 }
 
+function toggleFixtureWallSnap() {
+    state.subFixtureWallSnap = state.subFixtureWallSnap === false ? true : false;
+    if (typeof renderSubToolbar === 'function') renderSubToolbar();
+    request2DRedraw();
+    showToast(state.subFixtureWallSnap ? '🧲 壁・コーナー自動吸着を ON にしました' : '✋ 壁自動吸着を OFF（自由グリッド配置）にしました');
+}
+window.toggleFixtureWallSnap = toggleFixtureWallSnap;
+
+function rotateFixturePreset(targetDeg) {
+    if (typeof targetDeg === 'number') {
+        state.subFixtureRot = ((targetDeg % 360) + 360) % 360;
+    } else {
+        state.subFixtureRot = (((state.subFixtureRot || 0) + 90) % 360);
+    }
+    state.subFixtureRotManual = true;
+    if (typeof renderSubToolbar === 'function') renderSubToolbar();
+    request2DRedraw();
+    const isSubKL = (state.subFixtureCategory === 'KITCHEN_L') || (state.subFixtureCategory === 'KITCHEN' && state.subKitchenType === 'L');
+    const dirNames = isSubKL
+        ? { 0: '↖北西角(0°)', 90: '↗北東角(90°)', 180: '↘南東角(180°)', 270: '↙南西角(270°)' }
+        : { 0: '↑北壁背(0°)', 90: '→東壁背(90°)', 180: '↓南壁背(180°)', 270: '←西壁背(270°)' };
+    showToast(`配置向きを ${dirNames[state.subFixtureRot] || (state.subFixtureRot + '°')} に変更しました`);
+}
+window.rotateFixturePreset = rotateFixturePreset;
+
+function setSelectedFixtureRotation(targetDeg) {
+    const fl = state.floors[state.currentFloor];
+    if (!fl || !state.selectedItem || state.selectedItem.kind !== 'fixture') return;
+    const fx = (fl.fixtures || []).find(f => f.id === state.selectedItem.id);
+    if (!fx) return;
+
+    const pitch = state.modulePitch || 910;
+    const oldRot = (((fx.rot || 0) % 360) + 360) % 360;
+    const newRot = (((targetDeg || 0) % 360) + 360) % 360;
+    const wasVert = (oldRot === 90 || oldRot === 270);
+    const isVert = (newRot === 90 || newRot === 270);
+
+    if (!fx.w || isNaN(fx.w) || fx.w <= 0) fx.w = 1.0;
+    if (!fx.h || isNaN(fx.h) || fx.h <= 0) fx.h = 1.0;
+    if (!fx.wMm || isNaN(fx.wMm)) fx.wMm = Math.round(fx.w * pitch);
+    if (!fx.dMm || isNaN(fx.dMm)) fx.dMm = Math.round(fx.h * pitch);
+
+    if (wasVert !== isVert) {
+        // 設備の中心座標 (cx, cy) を厳密に保持したまま W×D (横幅と縦奥行) を入れ替える（勝手に他の壁へジャンプさせない）
+        const cx = (Number(fx.x) || 0) + fx.w / 2;
+        const cy = (Number(fx.y) || 0) + fx.h / 2;
+        const tmp = fx.w; fx.w = fx.h; fx.h = tmp;
+        const tmpMm = fx.wMm; fx.wMm = fx.dMm; fx.dMm = tmpMm;
+        fx.x = +(cx - fx.w / 2).toFixed(3);
+        fx.y = +(cy - fx.h / 2).toFixed(3);
+    }
+    fx.rot = newRot;
+
+    const isKL = fx.type === 'KITCHEN_L' || fx.category === 'KITCHEN_L' || (fx.fxData && fx.fxData.kitchenType === 'L');
+    saveHistorySnapshot();
+    if (typeof rebuild3DScene === 'function') rebuild3DScene();
+    if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
+    request2DRedraw();
+    const dirNames = isKL
+        ? { 0: '↖北西角(0°)', 90: '↗北東角(90°)', 180: '↘南東角(180°)', 270: '↙南西角(270°)' }
+        : { 0: '↑北壁背(0°)', 90: '→東壁背(90°)', 180: '↓南壁背(180°)', 270: '←西壁背(270°)' };
+    showToast(`向きを ${dirNames[newRot] || (newRot + '°')}（W${fx.wMm}×D${fx.dMm}mm）に変更しました`);
+}
+window.setSelectedFixtureRotation = setSelectedFixtureRotation;
+
 function rotateSelectedFixture() {
     const fl = state.floors[state.currentFloor];
     if (!state.selectedItem || state.selectedItem.kind !== 'fixture') return;
     const fx = fl.fixtures.find(f => f.id === state.selectedItem.id);
     if (!fx) return;
 
-    const tmp = fx.w; fx.w = fx.h; fx.h = tmp;
-    const tmpMm = fx.wMm; fx.wMm = fx.dMm; fx.dMm = tmpMm;
-    fx.rot = ((fx.rot || 0) + 90) % 360;
-
-    saveHistorySnapshot();
-    if (typeof rebuild3DScene === 'function') rebuild3DScene();
-    if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
-    request2DRedraw();
-    showToast('設備を90度回転しました');
+    const nextRot = (((fx.rot || 0) + 90) % 360);
+    setSelectedFixtureRotation(nextRot);
 }
 
 function updateSelectedKitchenI(newW, newD, newH) {
@@ -1973,10 +2547,19 @@ function updateSelectedKitchenI(newW, newD, newH) {
     const fx = fl.fixtures.find(f => f.id === state.selectedItem.id);
     if (!fx) return;
     const pitch = state.modulePitch || 910;
-    if (newW) { fx.wMm = newW; fx.w = +(newW / pitch).toFixed(3); }
-    if (newD) { fx.dMm = newD; fx.h = +(newD / pitch).toFixed(3); }
+    const isVert = (((fx.rot || 0) % 360) === 90 || ((fx.rot || 0) % 360) === 270);
+    const curLocalW = isVert ? (fx.dMm || Math.round(fx.h * pitch)) : (fx.wMm || Math.round(fx.w * pitch));
+    const curLocalD = isVert ? (fx.wMm || Math.round(fx.w * pitch)) : (fx.dMm || Math.round(fx.h * pitch));
+    const targetLocalW = newW || curLocalW;
+    const targetLocalD = newD || curLocalD;
+    fx.baseWMm = targetLocalW;
+    fx.baseDMm = targetLocalD;
+    fx.wMm = isVert ? targetLocalD : targetLocalW;
+    fx.dMm = isVert ? targetLocalW : targetLocalD;
+    fx.w = +(fx.wMm / pitch).toFixed(3);
+    fx.h = +(fx.dMm / pitch).toFixed(3);
     if (newH) { fx.hMm = newH; }
-    fx.label = `I型キッチン (${fx.wMm / 10}×${fx.dMm / 10}cm)`;
+    fx.label = `I型キッチン (${targetLocalW / 10}×${targetLocalD / 10}cm)`;
     saveHistorySnapshot();
     if (typeof rebuild3DScene === 'function') rebuild3DScene();
     if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
@@ -1990,8 +2573,17 @@ function updateSelectedKitchenL(newX, newY, newH) {
     if (!fx) return;
     const pitch = state.modulePitch || 910;
     if (!fx.fxData) fx.fxData = {};
-    if (newX) { fx.fxData.lWidthX = newX; fx.wMm = newX; fx.w = +(newX / pitch).toFixed(3); }
-    if (newY) { fx.fxData.lWidthY = newY; fx.dMm = newY; fx.h = +(newY / pitch).toFixed(3); }
+    const isVert = (((fx.rot || 0) % 360) === 90 || ((fx.rot || 0) % 360) === 270);
+    if (newX) {
+        fx.fxData.lWidthX = newX;
+        if (isVert) { fx.dMm = newX; fx.h = +(newX / pitch).toFixed(3); }
+        else { fx.wMm = newX; fx.w = +(newX / pitch).toFixed(3); }
+    }
+    if (newY) {
+        fx.fxData.lWidthY = newY;
+        if (isVert) { fx.wMm = newY; fx.w = +(newY / pitch).toFixed(3); }
+        else { fx.dMm = newY; fx.h = +(newY / pitch).toFixed(3); }
+    }
     if (newH) { fx.hMm = newH; }
     fx.label = `L型キッチン (${fx.wMm / 10}×${fx.dMm / 10}cm)`;
     saveHistorySnapshot();
@@ -2006,10 +2598,17 @@ function updateSelectedKitchenIsland(newW, newD, newH) {
     const fx = fl.fixtures.find(f => f.id === state.selectedItem.id);
     if (!fx) return;
     const pitch = state.modulePitch || 910;
-    if (newW) { fx.wMm = newW; fx.w = +(newW / pitch).toFixed(3); }
-    if (newD) { fx.dMm = newD; fx.h = +(newD / pitch).toFixed(3); }
+    const isVert = (((fx.rot || 0) % 360) === 90 || ((fx.rot || 0) % 360) === 270);
+    const curLocalW = isVert ? (fx.dMm || Math.round(fx.h * pitch)) : (fx.wMm || Math.round(fx.w * pitch));
+    const curLocalD = isVert ? (fx.wMm || Math.round(fx.w * pitch)) : (fx.dMm || Math.round(fx.h * pitch));
+    const targetLocalW = newW || curLocalW;
+    const targetLocalD = newD || curLocalD;
+    fx.wMm = isVert ? targetLocalD : targetLocalW;
+    fx.dMm = isVert ? targetLocalW : targetLocalD;
+    fx.w = +(fx.wMm / pitch).toFixed(3);
+    fx.h = +(fx.dMm / pitch).toFixed(3);
     if (newH) { fx.hMm = newH; }
-    fx.label = `アイランド (${fx.wMm}×${fx.dMm}mm)`;
+    fx.label = `アイランド (${targetLocalW}×${targetLocalD}mm)`;
     saveHistorySnapshot();
     if (typeof rebuild3DScene === 'function') rebuild3DScene();
     if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
@@ -2024,24 +2623,25 @@ function changeSelectedKitchenType(newType) {
     if (!fx.fxData) fx.fxData = {};
     fx.fxData.kitchenType = newType;
     const pitch = state.modulePitch || 910;
+    const isVert = (((fx.rot || 0) % 360) === 90 || ((fx.rot || 0) % 360) === 270);
     if (newType === 'I') {
         fx.type = 'KITCHEN';
         fx.category = 'KITCHEN';
-        fx.wMm = 2550; fx.dMm = 650; fx.hMm = 850;
-        fx.w = +(2550 / pitch).toFixed(3); fx.h = +(650 / pitch).toFixed(3);
+        fx.wMm = isVert ? 650 : 2550; fx.dMm = isVert ? 2550 : 650; fx.hMm = 850;
+        fx.w = +(fx.wMm / pitch).toFixed(3); fx.h = +(fx.dMm / pitch).toFixed(3);
         fx.label = `I型キッチン (255×65cm)`;
     } else if (newType === 'L') {
         fx.type = 'KITCHEN_L';
         fx.category = 'KITCHEN_L';
-        fx.wMm = 2550; fx.dMm = 1820; fx.hMm = 850;
+        fx.wMm = isVert ? 1820 : 2550; fx.dMm = isVert ? 2550 : 1820; fx.hMm = 850;
         fx.fxData.lWidthX = 2550; fx.fxData.lWidthY = 1820; fx.fxData.lDepth = 650;
-        fx.w = +(2550 / pitch).toFixed(3); fx.h = +(1820 / pitch).toFixed(3);
+        fx.w = +(fx.wMm / pitch).toFixed(3); fx.h = +(fx.dMm / pitch).toFixed(3);
         fx.label = `L型キッチン (255×182cm)`;
     } else {
         fx.type = 'KITCHEN';
         fx.category = 'KITCHEN';
-        fx.wMm = 2550; fx.dMm = 900; fx.hMm = 850;
-        fx.w = +(2550 / pitch).toFixed(3); fx.h = +(900 / pitch).toFixed(3);
+        fx.wMm = isVert ? 900 : 2550; fx.dMm = isVert ? 2550 : 900; fx.hMm = 850;
+        fx.w = +(fx.wMm / pitch).toFixed(3); fx.h = +(fx.dMm / pitch).toFixed(3);
         fx.label = `アイランド (2550×900mm)`;
     }
     saveHistorySnapshot();
@@ -2063,10 +2663,11 @@ function updateSelectedUbSize(sizeId) {
     const curSize = ubSpecs.sizes.find(s => s.id === sizeId);
     if (!curSize) return;
     const pitch = state.modulePitch || 910;
-    fx.wMm = curSize.wMm;
-    fx.dMm = curSize.dMm;
-    fx.w = +(curSize.wMm / pitch).toFixed(3);
-    fx.h = +(curSize.dMm / pitch).toFixed(3);
+    const isVert = (((fx.rot || 0) % 360) === 90 || ((fx.rot || 0) % 360) === 270);
+    fx.wMm = isVert ? curSize.dMm : curSize.wMm;
+    fx.dMm = isVert ? curSize.wMm : curSize.dMm;
+    fx.w = +(fx.wMm / pitch).toFixed(3);
+    fx.h = +(fx.dMm / pitch).toFixed(3);
     if (!fx.fxData) fx.fxData = {};
     fx.fxData.ubSize = sizeId;
     fx.label = `ユニットバス ${curSize.label}`;
@@ -2096,9 +2697,15 @@ function updateSelectedVanity(newW, newH) {
     const fx = fl.fixtures.find(f => f.id === state.selectedItem.id);
     if (!fx) return;
     const pitch = state.modulePitch || 910;
+    const isVert = (((fx.rot || 0) % 360) === 90 || ((fx.rot || 0) % 360) === 270);
     if (newW) {
-        fx.wMm = newW;
-        fx.w = +(newW / pitch).toFixed(3);
+        if (isVert) {
+            fx.dMm = newW;
+            fx.h = +(newW / pitch).toFixed(3);
+        } else {
+            fx.wMm = newW;
+            fx.w = +(newW / pitch).toFixed(3);
+        }
         if (!fx.fxData) fx.fxData = {};
         fx.fxData.vanityWidth = newW;
         fx.label = `洗面化粧台 (W${newW}mm)`;
@@ -2459,10 +3066,13 @@ function openStairModal() {
     const tSteps = (typeof window.stairTurnStepsFromSpec === 'function')
         ? window.stairTurnStepsFromSpec(state.stairTurnSpec || state.stairTurnType || 'turn_3')
         : 3;
+    const widthP = +((state.stairWidthMm || 910) / (state.modulePitch || 910)).toFixed(4) || 1.0;
+    state.stairDrawingSegmentLens = { i1LenP: 0, i2LenP: 0, i3LenP: 0 };
 
     if (pts.length === 2) {
-        const len1 = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-        const est1 = Math.max(1, Math.min(16, Math.round(len1 / 0.25) || 13));
+        const len1 = Math.max(0.25, +Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y).toFixed(4));
+        const est1 = Math.max(1, Math.min(24, Math.round(len1 / 0.25) || 13));
+        state.stairDrawingSegmentLens = { i1LenP: len1, i2LenP: 0, i3LenP: 0 };
         applyModalStairPreset('STRAIGHT');
         const elI1 = document.getElementById('modalStairI1');
         if (elI1) elI1.value = String(est1);
@@ -2471,22 +3081,28 @@ function openStairModal() {
         const seg2Len = Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y);
         const cross = (pts[1].x - pts[0].x) * (pts[2].y - pts[1].y) - (pts[1].y - pts[0].y) * (pts[2].x - pts[1].x);
         const turnDir = cross < -0.01 ? 'left' : 'right';
+        const i1Len = Math.max(0.25, +(seg1Len - widthP * 0.5).toFixed(4));
 
         if (seg2Len <= 1.25) {
             if (ltEl) ltEl.value = 'landing_top';
-            if (stEl) stEl.value = '5';
+            if (stEl) stEl.value = '0';
             if (tEl) tEl.value = 'landing';
-            if (seg1Len >= 2.25) {
-                applyModalStairPreset('L_TOP_TURN');
-            } else {
-                applyModalStairPreset('L_LANDING_TOP');
-            }
+            applyModalStairPreset('L_LANDING_TOP');
+            state.stairDrawingSegmentLens = { i1LenP: i1Len, i2LenP: 0, i3LenP: 0 };
+            const elI1 = document.getElementById('modalStairI1');
+            if (elI1) elI1.value = String(Math.max(1, Math.min(20, Math.round(i1Len / 0.25))));
             const c1DirEl = document.getElementById('modalStairC1Dir');
             if (c1DirEl) c1DirEl.value = turnDir;
         } else {
             if (ltEl) ltEl.value = 'auto';
             if (stEl) stEl.value = '0';
             applyModalStairPreset('L_STANDARD');
+            const i2Len = Math.max(0.25, +(seg2Len - widthP * 0.5).toFixed(4));
+            state.stairDrawingSegmentLens = { i1LenP: i1Len, i2LenP: i2Len, i3LenP: 0 };
+            const elI1 = document.getElementById('modalStairI1');
+            const elI2 = document.getElementById('modalStairI2');
+            if (elI1) elI1.value = String(Math.max(1, Math.min(20, Math.round(i1Len / 0.25))));
+            if (elI2) elI2.value = String(Math.max(1, Math.min(20, Math.round(i2Len / 0.25))));
             const c1DirEl = document.getElementById('modalStairC1Dir');
             if (c1DirEl) c1DirEl.value = turnDir;
             const c1El = document.getElementById('modalStairC1');
@@ -2503,10 +3119,28 @@ function openStairModal() {
 
         if (seg1Len <= 1.25 && seg3Len <= 1.25) {
             applyModalStairPreset('CRANK_BOTH_TURN');
+            const i2Len = Math.max(0.25, +(seg2Len - widthP).toFixed(4));
+            state.stairDrawingSegmentLens = { i1LenP: 0, i2LenP: i2Len, i3LenP: 0 };
+            const elI2 = document.getElementById('modalStairI2');
+            if (elI2) elI2.value = String(Math.max(1, Math.min(20, Math.round(i2Len / 0.25))));
         } else if (seg3Len <= 1.25 && seg2Len > 1.25) {
             applyModalStairPreset('L_PLUS_TOP_TURN');
+            const i1Len = Math.max(0.25, +(seg1Len - widthP * 0.5).toFixed(4));
+            const i2Len = Math.max(0.25, +(seg2Len - widthP).toFixed(4));
+            state.stairDrawingSegmentLens = { i1LenP: i1Len, i2LenP: i2Len, i3LenP: 0 };
+            const elI1 = document.getElementById('modalStairI1');
+            const elI2 = document.getElementById('modalStairI2');
+            if (elI1) elI1.value = String(Math.max(1, Math.min(20, Math.round(i1Len / 0.25))));
+            if (elI2) elI2.value = String(Math.max(1, Math.min(20, Math.round(i2Len / 0.25))));
         } else {
             applyModalStairPreset('U_6TURN');
+            const i1Len = Math.max(0.25, +(seg1Len - widthP * 0.5).toFixed(4));
+            const i3Len = Math.max(0.25, +(seg3Len - widthP * 0.5).toFixed(4));
+            state.stairDrawingSegmentLens = { i1LenP: i1Len, i2LenP: 0, i3LenP: i3Len };
+            const elI1 = document.getElementById('modalStairI1');
+            const elI3 = document.getElementById('modalStairI3');
+            if (elI1) elI1.value = String(Math.max(1, Math.min(20, Math.round(i1Len / 0.25))));
+            if (elI3) elI3.value = String(Math.max(1, Math.min(20, Math.round(i3Len / 0.25))));
         }
         const c1DirEl = document.getElementById('modalStairC1Dir');
         const c2DirEl = document.getElementById('modalStairC2Dir');
@@ -2569,6 +3203,7 @@ function confirmCreateStairFromModal() {
     closeStairModal();
     state.stairDrawingPoints = [];
     state.stairTempCurPoint = null;
+    state.stairDrawingSegmentLens = null;
     if (typeof renderSubToolbar === 'function') renderSubToolbar();
     if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
     request2DRedraw();
@@ -2686,6 +3321,10 @@ function createStairFromPoints(pts, widthMm, dir, turnType, customSteps, landing
     const wP = Math.max(widthP, +(maxX - minX).toFixed(3) || widthP);
     const hP = Math.max(widthP, +(maxY - minY).toFixed(3) || (widthP * 2));
 
+    const segLens = (modularOverrides && modularOverrides.i1LenP !== undefined)
+        ? modularOverrides
+        : (state.stairDrawingSegmentLens || {});
+
     const newStair = {
         id: uid(),
         kind: 'stair',
@@ -2703,6 +3342,9 @@ function createStairFromPoints(pts, widthMm, dir, turnType, customSteps, landing
         c2Steps: c2Steps,
         c2Dir: c2Dir,
         i3Steps: i3Steps,
+        i1LenP: segLens.i1LenP || 0,
+        i2LenP: segLens.i2LenP || 0,
+        i3LenP: segLens.i3LenP || 0,
         points: JSON.parse(JSON.stringify(pts)),
         x: minX,
         y: minY,
@@ -3075,8 +3717,205 @@ if (typeof window !== 'undefined' && !window._madoriKeyShortcutsBound) {
     });
 }
 
+// =========================================================================
+// 壁作図時の「上書き優先・前の壁の自動削除／切り詰め」エンジン
+// =========================================================================
+function getWallStandardHeightMm(wType) {
+    if (wType === 'koshikabe') return 1000;
+    if (wType === 'tarekabe') return 550;
+    if (wType === 'agarikamachi') return 180;
+    return 2450;
+}
+
+function addWallWithOverwritePriority(fl, newWall) {
+    if (!fl) return newWall;
+    if (!Array.isArray(fl.walls)) fl.walls = [];
+    if (!newWall) return null;
+
+    const EPS = 0.05;
+    const nDx = newWall.x2 - newWall.x1;
+    const nDy = newWall.y2 - newWall.y1;
+    const nLen = Math.hypot(nDx, nDy);
+    if (nLen < EPS) return null;
+
+    // すでに fl.walls 内に同じ ID の壁が存在する場合は一旦取り除いてから上書き処理
+    const baseWalls = fl.walls.filter(w => w && w.id !== newWall.id);
+    const nType = newWall.wallType || 'wall';
+    const nHeight = newWall.heightMm || getWallStandardHeightMm(nType);
+    newWall.wallType = nType;
+    newWall.heightMm = nHeight;
+
+    const isNHoriz = Math.abs(nDy) < EPS;
+    const isNVert = Math.abs(nDx) < EPS;
+
+    if (isNHoriz || isNVert) {
+        let nCoord = isNHoriz ? +((newWall.y1 + newWall.y2) * 0.5).toFixed(4) : +((newWall.x1 + newWall.x2) * 0.5).toFixed(4);
+        let nStart = isNHoriz ? Math.min(newWall.x1, newWall.x2) : Math.min(newWall.y1, newWall.y2);
+        let nEnd = isNHoriz ? Math.max(newWall.x1, newWall.x2) : Math.max(newWall.y1, newWall.y2);
+
+        const nextWalls = [];
+        for (let i = 0; i < baseWalls.length; i++) {
+            const wl = baseWalls[i];
+            const wDx = wl.x2 - wl.x1;
+            const wDy = wl.y2 - wl.y1;
+            const isWHoriz = Math.abs(wDy) < EPS;
+            const isWVert = Math.abs(wDx) < EPS;
+
+            if ((isNHoriz && !isWHoriz) || (isNVert && !isWVert)) {
+                nextWalls.push(wl);
+                continue;
+            }
+
+            const wCoord = isNHoriz ? (wl.y1 + wl.y2) * 0.5 : (wl.x1 + wl.x2) * 0.5;
+            if (Math.abs(wCoord - nCoord) > 0.08) {
+                nextWalls.push(wl);
+                continue;
+            }
+
+            const wStart = isNHoriz ? Math.min(wl.x1, wl.x2) : Math.min(wl.y1, wl.y2);
+            const wEnd = isNHoriz ? Math.max(wl.x1, wl.x2) : Math.max(wl.y1, wl.y2);
+            const wType = wl.wallType || 'wall';
+            const wHeight = wl.heightMm || getWallStandardHeightMm(wType);
+
+            // 同一種別・同一高さで接触または重なる場合は1本の壁に統合
+            if (wType === nType && wHeight === nHeight && wEnd >= nStart - 0.02 && wStart <= nEnd + 0.02) {
+                nStart = Math.min(nStart, wStart);
+                nEnd = Math.max(nEnd, wEnd);
+                continue;
+            }
+
+            // 重なり区間を計算
+            const overlapStart = Math.max(wStart, nStart);
+            const overlapEnd = Math.min(wEnd, nEnd);
+            if (overlapEnd <= overlapStart + 0.02) {
+                // 重なっていない（端点接触のみ）場合はそのまま残す
+                nextWalls.push(wl);
+                continue;
+            }
+
+            // 重なっている場合は新しい壁（上書き）を優先し、古い壁の重なり部分を削除（前後にはみ出る部分のみ残す）
+            if (wStart < nStart - EPS) {
+                const seg1 = Object.assign({}, wl, isNHoriz
+                    ? { x1: +wStart.toFixed(4), y1: +wCoord.toFixed(4), x2: +nStart.toFixed(4), y2: +wCoord.toFixed(4) }
+                    : { x1: +wCoord.toFixed(4), y1: +wStart.toFixed(4), x2: +wCoord.toFixed(4), y2: +nStart.toFixed(4) }
+                );
+                nextWalls.push(seg1);
+            }
+            if (wEnd > nEnd + EPS) {
+                const seg2Id = (wStart < nStart - EPS) ? uid() : wl.id;
+                const seg2 = Object.assign({}, wl, { id: seg2Id }, isNHoriz
+                    ? { x1: +nEnd.toFixed(4), y1: +wCoord.toFixed(4), x2: +wEnd.toFixed(4), y2: +wCoord.toFixed(4) }
+                    : { x1: +wCoord.toFixed(4), y1: +nEnd.toFixed(4), x2: +wCoord.toFixed(4), y2: +wEnd.toFixed(4) }
+                );
+                nextWalls.push(seg2);
+            }
+        }
+
+        if (isNHoriz) {
+            newWall.x1 = +nStart.toFixed(4);
+            newWall.y1 = nCoord;
+            newWall.x2 = +nEnd.toFixed(4);
+            newWall.y2 = nCoord;
+        } else {
+            newWall.x1 = nCoord;
+            newWall.y1 = +nStart.toFixed(4);
+            newWall.x2 = nCoord;
+            newWall.y2 = +nEnd.toFixed(4);
+        }
+        nextWalls.push(newWall);
+        fl.walls = nextWalls;
+        return newWall;
+    }
+
+    // 斜め壁同士の同一直線・重なり上書き処理
+    const ux = nDx / nLen;
+    const uy = nDy / nLen;
+    let tMinNew = 0;
+    let tMaxNew = nLen;
+    const originX = newWall.x1;
+    const originY = newWall.y1;
+
+    const nextWalls = [];
+    for (let i = 0; i < baseWalls.length; i++) {
+        const wl = baseWalls[i];
+        const wDx = wl.x2 - wl.x1;
+        const wDy = wl.y2 - wl.y1;
+        const wLen = Math.hypot(wDx, wDy);
+        if (wLen < EPS) continue;
+
+        // 平行判定（外積）と直線距離（法線成分）
+        const cross = Math.abs(ux * (wDy / wLen) - uy * (wDx / wLen));
+        const perpDist1 = Math.abs((wl.x1 - originX) * (-uy) + (wl.y1 - originY) * ux);
+        if (cross > 0.05 || perpDist1 > 0.08) {
+            nextWalls.push(wl);
+            continue;
+        }
+
+        const t1 = (wl.x1 - originX) * ux + (wl.y1 - originY) * uy;
+        const t2 = (wl.x2 - originX) * ux + (wl.y2 - originY) * uy;
+        const wStart = Math.min(t1, t2);
+        const wEnd = Math.max(t1, t2);
+        const wType = wl.wallType || 'wall';
+        const wHeight = wl.heightMm || getWallStandardHeightMm(wType);
+
+        if (wType === nType && wHeight === nHeight && wEnd >= tMinNew - 0.02 && wStart <= tMaxNew + 0.02) {
+            tMinNew = Math.min(tMinNew, wStart);
+            tMaxNew = Math.max(tMaxNew, wEnd);
+            continue;
+        }
+
+        const overlapStart = Math.max(wStart, tMinNew);
+        const overlapEnd = Math.min(wEnd, tMaxNew);
+        if (overlapEnd <= overlapStart + 0.02) {
+            nextWalls.push(wl);
+            continue;
+        }
+
+        if (wStart < tMinNew - EPS) {
+            nextWalls.push(Object.assign({}, wl, {
+                x1: +(originX + ux * wStart).toFixed(4),
+                y1: +(originY + uy * wStart).toFixed(4),
+                x2: +(originX + ux * tMinNew).toFixed(4),
+                y2: +(originY + uy * tMinNew).toFixed(4)
+            }));
+        }
+        if (wEnd > tMaxNew + EPS) {
+            const seg2Id = (wStart < tMinNew - EPS) ? uid() : wl.id;
+            nextWalls.push(Object.assign({}, wl, {
+                id: seg2Id,
+                x1: +(originX + ux * tMaxNew).toFixed(4),
+                y1: +(originY + uy * tMaxNew).toFixed(4),
+                x2: +(originX + ux * wEnd).toFixed(4),
+                y2: +(originY + uy * wEnd).toFixed(4)
+            }));
+        }
+    }
+
+    newWall.x1 = +(originX + ux * tMinNew).toFixed(4);
+    newWall.y1 = +(originY + uy * tMinNew).toFixed(4);
+    newWall.x2 = +(originX + ux * tMaxNew).toFixed(4);
+    newWall.y2 = +(originY + uy * tMaxNew).toFixed(4);
+    nextWalls.push(newWall);
+    fl.walls = nextWalls;
+    return newWall;
+}
+
+function deduplicateFloorWalls(fl) {
+    if (!fl || !Array.isArray(fl.walls) || fl.walls.length <= 1) return;
+    const originalWalls = fl.walls.slice();
+    const tempFl = { walls: [] };
+    for (let i = 0; i < originalWalls.length; i++) {
+        const wl = originalWalls[i];
+        if (!wl) continue;
+        addWallWithOverwritePriority(tempFl, Object.assign({}, wl));
+    }
+    fl.walls = tempFl.walls;
+}
+
 // Global Window Exports
 if (typeof window !== 'undefined') {
+    window.addWallWithOverwritePriority = addWallWithOverwritePriority;
+    window.deduplicateFloorWalls = deduplicateFloorWalls;
     window.checkOpeningOverlap = checkOpeningOverlap;
     window.snapPointToNearestWallEdge = snapPointToNearestWallEdge;
     window.setSubDoorFit = setSubDoorFit;
@@ -3126,5 +3965,245 @@ if (typeof window !== 'undefined') {
     window.toggleStairDirection = toggleStairDirection;
     window.placeStairPreset = placeStairPreset;
     window.placeStairPresetAt = placeStairPresetAt;
+/**
+ * 既存壁の端点が近傍(0.08単位以内)にあればぴったり吸着し、微小ギャップによる閉ループ切断を防止する
+ */
+function snapPointToExistingWallEndpoint(fl, x, y, radius = 0.08) {
+    if (!fl || !Array.isArray(fl.walls)) return { x, y };
+    let best = { x, y };
+    let bestDist = radius;
+    fl.walls.forEach(w => {
+        if (!w) return;
+        const d1 = Math.hypot(w.x1 - x, w.y1 - y);
+        if (d1 < bestDist) {
+            bestDist = d1;
+            best = { x: w.x1, y: w.y1 };
+        }
+        const d2 = Math.hypot(w.x2 - x, w.y2 - y);
+        if (d2 < bestDist) {
+            bestDist = d2;
+            best = { x: w.x2, y: w.y2 };
+        }
+    });
+    return best;
+}
+
+/**
+ * 多角形部屋・多角形階段室の確定作成
+ */
+function finishRoomPolygon(explicitType) {
+    const fl = state.floors[state.currentFloor];
+    const pts = state.roomPolyPoints || [];
+    if (!fl || pts.length < 3) {
+        showToast('多角形を作成するには3点以上の頂点が必要です');
+        return;
+    }
+    const spaceToolMap = {
+        'room': state.subRoomType || 'LDK',
+        'fukinuke': 'VOID',
+        'doma': 'DOMA',
+        'koagari': 'KOAGARI',
+        'tatami': 'TATAMI',
+        'nakaniwa': 'NAKANIWA',
+        'balcony': 'BALCONY',
+        'tenjo': 'TENJO'
+    };
+    const rType = explicitType || spaceToolMap[state.activeTool] || state.subRoomType || 'STAIR';
+    const rSpec = ROOM_TYPES[rType] || ROOM_TYPES.LDK;
+    const xs = pts.map(p => p.x);
+    const ys = pts.map(p => p.y);
+    const minX = Math.min(...xs), minY = Math.min(...ys);
+    const maxX = Math.max(...xs), maxY = Math.max(...ys);
+
+    // 多角形面積（単位²）
+    let sArea = 0;
+    for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        sArea += a.x * b.y - b.x * a.y;
+    }
+    const areaP2 = Math.abs(sArea) * 0.5;
+    if (areaP2 < 0.05) {
+        showToast('面積が小さすぎるため作成できません');
+        return;
+    }
+    const pitchM = (state.modulePitch || 910) / 1000;
+    const areaM2 = +(areaP2 * pitchM * pitchM).toFixed(2);
+    const tsubo = +(areaM2 / 3.305785).toFixed(2);
+    const jyo = +(areaP2 / 2).toFixed(1);
+    const centroid = (window.RoomDetector && typeof window.RoomDetector.computePolygonCentroid === 'function')
+        ? window.RoomDetector.computePolygonCentroid(pts)
+        : { x: +(xs.reduce((a, b) => a + b, 0) / pts.length).toFixed(2), y: +(ys.reduce((a, b) => a + b, 0) / pts.length).toFixed(2) };
+
+    const newRoom = {
+        id: uid(),
+        kind: 'room',
+        type: rType,
+        name: rSpec.label,
+        customName: rSpec.label,
+        isAutoDetected: false,
+        points: pts.map(p => ({ x: p.x, y: p.y })),
+        x: minX,
+        y: minY,
+        w: +(maxX - minX).toFixed(3),
+        h: +(maxY - minY).toFixed(3),
+        centroid: centroid,
+        areaM2: areaM2,
+        tsubo: tsubo,
+        jo: jyo,
+        jyo: jyo,
+        excludeFloorArea: ['BALCONY', 'PORCH', 'VOID', 'NAKANIWA', 'TENJO'].includes(rType)
+    };
+    fl.rooms.push(newRoom);
+    state.roomPolyPoints = [];
+    state.roomPolyStepCounts = [];
+    state.selectedItem = { kind: 'room', id: newRoom.id, floor: state.currentFloor };
+    saveHistorySnapshot();
+    if (typeof renderSubToolbar === 'function') renderSubToolbar();
+    if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
+    if (typeof rebuild3DScene === 'function') rebuild3DScene();
+    if (typeof updateAllMetricsAnd3D === 'function') updateAllMetricsAnd3D();
+    request2DRedraw();
+    showToast(`⬠ 多角形 ${newRoom.customName} (${jyo}帖) を作成しました`);
+}
+
+function undoRoomPolyPoint() {
+    if (Array.isArray(state.roomPolyPoints) && state.roomPolyPoints.length > 0) {
+        const cnt = (Array.isArray(state.roomPolyStepCounts) && state.roomPolyStepCounts.length > 0)
+            ? state.roomPolyStepCounts.pop()
+            : 1;
+        for (let i = 0; i < cnt && state.roomPolyPoints.length > 0; i++) {
+            state.roomPolyPoints.pop();
+        }
+        if (typeof renderSubToolbar === 'function') renderSubToolbar();
+        request2DRedraw();
+    }
+}
+
+function cancelRoomPoly() {
+    state.roomPolyPoints = [];
+    state.roomPolyStepCounts = [];
+    if (typeof renderSubToolbar === 'function') renderSubToolbar();
+    request2DRedraw();
+}
+
+/**
+ * 始点(x1,y1)〜終点(x2,y2)を結ぶ円弧ポリライン頂点列を生成（1/4円90°R・半円180°・ゆるやか60°R）
+ */
+function buildWallArcPoints(x1, y1, x2, y2, preset, flip) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const L = Math.hypot(dx, dy);
+    if (L < 1e-4) {
+        return { points: [{ x: x1, y: y1 }, { x: x2, y: y2 }], radiusP: 0, arcLenP: 0, segments: 1 };
+    }
+    const spec = preset === 'semi'
+        ? { theta: Math.PI, segments: 12 }
+        : (preset === 'gentle'
+            ? { theta: Math.PI / 3, segments: 6 }
+            : { theta: Math.PI / 2, segments: 8 });
+    const half = spec.theta / 2;
+    const R = L / (2 * Math.sin(half));
+    const d = R * Math.cos(half);
+    const mx = (x1 + x2) / 2;
+    const my = (y1 + y2) / 2;
+    const nx = -dy / L;
+    const ny = dx / L;
+    const sign = flip ? -1 : 1;
+    const cx = mx - sign * d * nx;
+    const cy = my - sign * d * ny;
+
+    const a1 = Math.atan2(y1 - cy, x1 - cx);
+    let a2 = Math.atan2(y2 - cy, x2 - cx);
+    let da = a2 - a1;
+    // sign=+1（標準）は +N 方向へ膨らむ向き、sign=-1（反転）は -N 方向へ膨らむ向きに角度差を正規化
+    // chord方向 (dx,dy) に対して +N=(-dy,dx) は右手系(スクリーンY下向きで時計回り側)なので da の符号を合わせる
+    const midTestAngle = a1 + da / 2;
+    const testDot = ((cx + R * Math.cos(midTestAngle)) - mx) * (sign * nx) + ((cy + R * Math.sin(midTestAngle)) - my) * (sign * ny);
+    if (testDot < 0) {
+        da = da > 0 ? da - Math.PI * 2 : da + Math.PI * 2;
+    }
+
+    const pts = [];
+    for (let i = 0; i <= spec.segments; i++) {
+        if (i === 0) {
+            pts.push({ x: x1, y: y1 });
+        } else if (i === spec.segments) {
+            pts.push({ x: x2, y: y2 });
+        } else {
+            const ang = a1 + da * (i / spec.segments);
+            pts.push({
+                x: Math.round((cx + R * Math.cos(ang)) * 1000) / 1000,
+                y: Math.round((cy + R * Math.sin(ang)) * 1000) / 1000
+            });
+        }
+    }
+    return { points: pts, radiusP: R, arcLenP: R * spec.theta, segments: spec.segments };
+}
+
+/**
+ * 直交・斜め・円弧(R)壁の確定処理（円弧は複数セグメントを一括追加し、履歴・自動部屋認識は1回に集約）
+ */
+function commitWallDrawSegmentOrArc(fl, wType, x1, y1, x2, y2) {
+    const p1Snapped = snapPointToExistingWallEndpoint(fl, x1, y1);
+    const p2Snapped = snapPointToExistingWallEndpoint(fl, x2, y2);
+    x1 = p1Snapped.x; y1 = p1Snapped.y;
+    x2 = p2Snapped.x; y2 = p2Snapped.y;
+    let initH = (state.subWallHeights && state.subWallHeights[wType]) || 2450;
+    if (!state.subWallHeights || !state.subWallHeights[wType]) {
+        if (wType === 'koshikabe') initH = 1000;
+        else if (wType === 'tarekabe') initH = 550;
+        else if (wType === 'agarikamachi') initH = 180;
+    }
+    const drawShape = state.wallDrawShape || (state.diagonalWallMode ? 'diagonal' : 'ortho');
+    const wLabel = (Array.isArray(window.WALL_SUBTYPES) ? window.WALL_SUBTYPES.find(w => w.id === wType)?.label : null) || '壁';
+
+    if (drawShape === 'arc') {
+        const arcInfo = buildWallArcPoints(x1, y1, x2, y2, state.wallArcPreset || 'quarter', !!state.wallArcFlip);
+        const pts = arcInfo.points || [];
+        let lastAdded = null;
+        for (let i = 0; i < pts.length - 1; i++) {
+            const seg = {
+                id: uid(),
+                x1: pts[i].x,
+                y1: pts[i].y,
+                x2: pts[i + 1].x,
+                y2: pts[i + 1].y,
+                wallType: wType,
+                heightMm: initH
+            };
+            const added = addWallWithOverwritePriority(fl, seg);
+            lastAdded = added || seg;
+        }
+        if (lastAdded) state.lastDrawnWallId = lastAdded.id;
+        if (typeof triggerAutoRoomDetection === 'function') triggerAutoRoomDetection();
+        saveHistorySnapshot();
+        const rMm = Math.round(arcInfo.radiusP * (state.modulePitch || 910));
+        showToast(`⌒ 円弧${wLabel}（R=${rMm.toLocaleString()}mm・${arcInfo.segments}分割）を作成しました`);
+    } else {
+        const newWall = {
+            id: uid(),
+            x1: x1,
+            y1: y1,
+            x2: x2,
+            y2: y2,
+            wallType: wType,
+            heightMm: initH
+        };
+        const addedWall = addWallWithOverwritePriority(fl, newWall);
+        state.lastDrawnWallId = addedWall ? addedWall.id : newWall.id;
+        if (typeof triggerAutoRoomDetection === 'function') triggerAutoRoomDetection();
+        saveHistorySnapshot();
+        showToast(`${drawShape === 'diagonal' ? '📐 斜め' : ''}${wLabel}を作成しました`);
+    }
+}
+
+if (typeof window !== 'undefined') {
+    window.buildWallArcPoints = buildWallArcPoints;
+    window.commitWallDrawSegmentOrArc = commitWallDrawSegmentOrArc;
+    window.finishRoomPolygon = finishRoomPolygon;
+    window.undoRoomPolyPoint = undoRoomPolyPoint;
+    window.cancelRoomPoly = cancelRoomPoly;
+}
+
     window.updateStairProp = updateStairProp;
 }

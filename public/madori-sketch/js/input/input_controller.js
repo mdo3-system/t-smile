@@ -3703,7 +3703,7 @@ if (typeof window !== 'undefined' && !window._madoriKeyShortcutsBound) {
             const obj = findSelectedObject();
             if (!obj) return;
             const pitch = state.modulePitch || 910;
-            const stepMm = e.shiftKey ? 910 : Math.round(pitch / (state.gridDivisions || 2));
+            const stepMm = e.shiftKey ? pitch : Math.round(pitch / (state.gridDivisions || 2));
             if (state.selectedItem.kind === 'wall') {
                 e.preventDefault();
                 const isHoriz = Math.abs(obj.y1 - obj.y2) < 0.05;

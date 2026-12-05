@@ -41,13 +41,29 @@ const state = {
     guides: [],              // [{ id, axis: 'h'|'v', pos: number, posP: number, label: string }]
     gridBounds: { minX: -2, maxX: 12, minY: -2, maxY: 12 },
     designerMode: false,     // 設計者モード（通り芯X1/Y1表示・上下階ズレ照合・部屋別面積一覧常時表示）
-    diagonalWallMode: false, // 斜め壁作図モード（false=水平垂直直交スナップ、true=斜め自由・45°対応）
+    diagonalWallMode: false, // 後方互換：斜め壁作図モード（wallDrawShape==='diagonal'と同期）
+    wallDrawShape: 'ortho',  // 壁作図形状：'ortho'（直交）| 'diagonal'（斜め）| 'arc'（円弧・半円・R壁）
+    wallArcPreset: 'quarter',// 円弧プリセット：'quarter'（1/4円90°R）| 'semi'（半円180°）| 'gentle'（ゆるやか60°R）
+    wallArcFlip: false,      // 円弧のふくらみ方向反転（false=標準 / true=反転）
     copiedOpeningSpec: null, // 建具・窓のコピー＆連続ペースト用スペック保持
 
     // 現在選択中のツール
     activeTool: 'wall',
     subRoomType: 'LDK',
+    roomDrawShape: 'rect',       // 部屋・階段室等の作図形状：'rect'（矩形ドラッグ）| 'polygon'（多角形頂点タップ）
+    roomPolyPoints: [],          // 多角形部屋作図中の頂点配列 [{x, y}, ...]
+    roomPolyStepCounts: [],      // 多角形部屋1クリックごとの追加頂点数履歴（1手戻す用）
+    roomPolyEdgeMode: 'line',    // 多角形部屋の次の辺：'line'（直線）| 'arc'（円弧R）
+    roomPolyArcPreset: 'quarter',// 多角形円弧プリセット：'quarter' | 'semi' | 'gentle'
+    roomPolyArcFlip: false,      // 多角形円弧のふくらみ方向反転
     subWallType: 'wall',         // 'wall', 'tarekabe', 'koshikabe', 'agarikamachi'
+    subWallHeights: {            // 壁種別ごとのデフォルト高さ(mm)
+        wall: 2450,
+        koshikabe: 1000,
+        tarekabe: 550,
+        agarikamachi: 180
+    },
+    lastDrawnWallId: null,       // 直前に作図した壁ID（上部ツールバーからの即時高さ変更連動用）
     subPillarSize: 150,          // 105, 120, 150, 200 mm
     subPillarShape: 'square',    // 'square', 'round'
     wallClickStart: null,
@@ -70,6 +86,8 @@ const state = {
 
     // 設備・家具・直方体設定
     subFixtureRot: 0,
+    subFixtureRotManual: false,
+    subFixtureWallSnap: true,
     subFixtureFlipX: false,
     subFixtureFlipY: false,
     subFixtureType: 'KITCHEN',
@@ -227,11 +245,107 @@ function ensureFloorsStructure() {
             if (typeof op.heightMm !== 'number') op.heightMm = def.heightMm;
             if (typeof op.sillMm !== 'number') op.sillMm = def.sillMm;
         });
+
+        // 同一線上の二重壁・重なり壁を「後から描かれた壁（上書き）優先」で自動整理
+        if (typeof window.deduplicateFloorWalls === 'function' && Array.isArray(fl.walls) && fl.walls.length > 1) {
+            window.deduplicateFloorWalls(fl);
+        }
+
+        // E: 他の命名済み部屋と85%以上重なる未命名 OTHER 部屋（自動検出の重複残骸）を安全に自動排除
+        if (Array.isArray(fl.rooms) && fl.rooms.length > 1) {
+            const overlaySet = new Set(['VOID', 'TENJO', 'KOAGARI', 'TATAMI', 'BALCONY', 'NAKANIWA', 'PORCH']);
+            const isUnnamedOther = (r) => {
+                if (!r) return false;
+                const rt = String(r.type || 'OTHER').toUpperCase();
+                if (rt !== 'OTHER' || overlaySet.has(rt)) return false;
+                const rn = String(r.customName || r.name || '').trim();
+                return (!rn || rn === '空間' || rn === '部屋');
+            };
+            const namedRooms = fl.rooms.filter(r => r && !isUnnamedOther(r) && !overlaySet.has(String(r.type || '').toUpperCase()));
+            if (namedRooms.length > 0) {
+                fl.rooms = fl.rooms.filter(rm => {
+                    if (!isUnnamedOther(rm)) return true;
+                    const rArea = (rm.w || 0) * (rm.h || 0);
+                    if (rArea <= 0.01) return false;
+                    const isDup = namedRooms.some(nr => {
+                        const ox = Math.max(0, Math.min(rm.x + rm.w, nr.x + nr.w) - Math.max(rm.x, nr.x));
+                        const oy = Math.max(0, Math.min(rm.y + rm.h, nr.y + nr.h) - Math.max(rm.y, nr.y));
+                        const inter = ox * oy;
+                        return (inter / rArea) >= 0.85;
+                    });
+                    return !isDup;
+                });
+            }
+        }
+    });
+
+    // B/D: 2階以上の未命名 OTHER 部屋のうち、外周が腰壁(koshikabe)で囲まれ1階から張り出している領域を自動で BALCONY へ正規化（旧版JSON読込対応）
+    [2, 3, 4].forEach(f => {
+        const fl = state.floors[f];
+        const lowerFl = state.floors[f - 1];
+        if (!fl || !Array.isArray(fl.rooms) || !Array.isArray(fl.walls)) return;
+        const koshiWalls = fl.walls.filter(w => w && w.wallType === 'koshikabe');
+        if (koshiWalls.length < 2) return;
+        const lowerRooms = (lowerFl && Array.isArray(lowerFl.rooms))
+            ? lowerFl.rooms.filter(r => r && !['VOID', 'NAKANIWA', 'TENJO'].includes(String(r.type || '').toUpperCase()))
+            : [];
+
+        fl.rooms.forEach(rm => {
+            if (!rm) return;
+            const rt = String(rm.type || 'OTHER').toUpperCase();
+            const rn = String(rm.customName || rm.name || '').trim();
+            if (rt !== 'OTHER' || (rn && rn !== '空間' && rn !== '部屋')) return;
+            if (!rm.w || !rm.h) return;
+
+            // 外周4辺のうち何辺に腰壁が接しているか判定
+            const edges = [
+                { orient: 'h', fixed: rm.y, s: rm.x, e: rm.x + rm.w },
+                { orient: 'h', fixed: rm.y + rm.h, s: rm.x, e: rm.x + rm.w },
+                { orient: 'v', fixed: rm.x, s: rm.y, e: rm.y + rm.h },
+                { orient: 'v', fixed: rm.x + rm.w, s: rm.y, e: rm.y + rm.h }
+            ];
+            let koshiEdgeCount = 0;
+            edges.forEach(ed => {
+                const hit = koshiWalls.some(kw => {
+                    const kh = Math.abs(kw.y1 - kw.y2) < 0.05;
+                    const kv = Math.abs(kw.x1 - kw.x2) < 0.05;
+                    if (ed.orient === 'h' && kh && Math.abs(kw.y1 - ed.fixed) < 0.12) {
+                        const ov = Math.min(ed.e, Math.max(kw.x1, kw.x2)) - Math.max(ed.s, Math.min(kw.x1, kw.x2));
+                        return ov >= (ed.e - ed.s) * 0.5;
+                    }
+                    if (ed.orient === 'v' && kv && Math.abs(kw.x1 - ed.fixed) < 0.12) {
+                        const ov = Math.min(ed.e, Math.max(kw.y1, kw.y2)) - Math.max(ed.s, Math.min(kw.y1, kw.y2));
+                        return ov >= (ed.e - ed.s) * 0.5;
+                    }
+                    return false;
+                });
+                if (hit) koshiEdgeCount++;
+            });
+
+            // 1階部屋範囲から一部でも張り出しているか（または3辺以上が腰壁）
+            let overhangsLower = false;
+            if (lowerRooms.length > 0) {
+                let lMinX = Infinity, lMaxX = -Infinity, lMinY = Infinity, lMaxY = -Infinity;
+                lowerRooms.forEach(lr => {
+                    lMinX = Math.min(lMinX, lr.x); lMaxX = Math.max(lMaxX, lr.x + lr.w);
+                    lMinY = Math.min(lMinY, lr.y); lMaxY = Math.max(lMaxY, lr.y + lr.h);
+                });
+                overhangsLower = (rm.x < lMinX - 0.1) || (rm.x + rm.w > lMaxX + 0.1) || (rm.y < lMinY - 0.1) || (rm.y + rm.h > lMaxY + 0.1);
+            }
+
+            if (koshiEdgeCount >= 3 || (koshiEdgeCount >= 2 && overhangsLower)) {
+                rm.type = 'BALCONY';
+                rm.name = 'バルコニー';
+                rm.customName = 'バルコニー';
+                rm.excludeFloorArea = true;
+            }
+        });
     });
 }
 
 // --- History Management (Undo / Redo via Top Bar Buttons) ---
-function saveHistorySnapshot() {
+function saveHistorySnapshot(options) {
+    const opts = options || {};
     ensureFloorsStructure();
     const payload = {
         floors: state.floors,
@@ -239,16 +353,19 @@ function saveHistorySnapshot() {
     };
     const snapshot = JSON.stringify(payload);
     if (state.historyIndex >= 0 && state.history[state.historyIndex] === snapshot) {
-        if (typeof updateAllMetricsAnd3D === 'function') updateAllMetricsAnd3D();
-        if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
+        if (!opts.skipMetricsAnd3D && typeof updateAllMetricsAnd3D === 'function') updateAllMetricsAnd3D();
+        if (!opts.skipInspectorRender && typeof renderPropertyInspector === 'function') renderPropertyInspector();
         return;
     }
     state.history = state.history.slice(0, state.historyIndex + 1);
     state.history.push(snapshot);
     if (state.history.length > 40) state.history.shift();
     state.historyIndex = state.history.length - 1;
-    if (typeof updateAllMetricsAnd3D === 'function') updateAllMetricsAnd3D();
-    if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
+    if (!opts.skipMetricsAnd3D && typeof updateAllMetricsAnd3D === 'function') updateAllMetricsAnd3D();
+    if (!opts.skipInspectorRender && typeof renderPropertyInspector === 'function') renderPropertyInspector();
+    if (typeof window.notifyLiveShareStateChanged === 'function') {
+        window.notifyLiveShareStateChanged('plan');
+    }
 }
 
 function undo() {
@@ -261,6 +378,9 @@ function undo() {
         state.selectedItem = null;
         if (typeof updateAllMetricsAnd3D === 'function') updateAllMetricsAnd3D();
         if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
+        if (typeof window.notifyLiveShareStateChanged === 'function') {
+            window.notifyLiveShareStateChanged('undo');
+        }
         showToast('↩ 元に戻しました (Undo)');
     } else {
         showToast('これ以上戻れません', true);
@@ -277,6 +397,9 @@ function redo() {
         state.selectedItem = null;
         if (typeof updateAllMetricsAnd3D === 'function') updateAllMetricsAnd3D();
         if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
+        if (typeof window.notifyLiveShareStateChanged === 'function') {
+            window.notifyLiveShareStateChanged('redo');
+        }
         showToast('↪ やり直しました (Redo)');
     } else {
         showToast('これ以上進めません', true);
@@ -320,7 +443,7 @@ function loadSampleHousePlan() {
             fixtures: [
                 { id: uid(), category: 'UB', type: 'UB_1616', x: 5.0, y: 0.0, w: 2.0, h: 2.0, wMm: 1600, dMm: 1600, hMm: 2150, rot: 0, label: 'ユニットバス 1616', fxData: { ubSize: '1616', ubPattern: 'patternA' } },
                 { id: uid(), category: 'VANITY', type: 'VANITY', x: 3.1, y: 0.0, w: 1.0, h: 0.6, wMm: 900, dMm: 550, hMm: 800, rot: 0, label: '洗面化粧台 W900' },
-                { id: uid(), category: 'TOILET_FIX', type: 'TOILET_FIX', x: 0.1, y: 5.2, w: 0.8, h: 0.5, wMm: 750, dMm: 450, hMm: 780, rot: 0, label: 'トイレ便器' },
+                { id: uid(), category: 'TOILET_FIX', type: 'TOILET_FIX', x: 0.1, y: 5.2, w: 0.50, h: 0.85, wMm: 455, dMm: 774, hMm: 780, rot: 0, label: 'トイレ便器' },
                 { id: uid(), category: 'KITCHEN', type: 'KITCHEN_I', x: 3.2, y: 2.2, w: 2.8, h: 0.71, wMm: 2550, dMm: 650, hMm: 850, rot: 0, label: 'I型キッチン (255×65cm)', fxData: { kitchenType: 'I', kHeight: 850 } }
             ],
             stairs: [

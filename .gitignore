@@ -119,6 +119,7 @@ public/sample_data/**/*.pdf
 !public/sample_data/jfd_survey/sample_docs/*.jpg
 
 # 生写真アーカイブ・大容量未圧縮ソース（数GB）
+raw_source_case/
 raw_source_cases/
 /sample_data/
 cases_drawings/
@@ -195,3 +196,7 @@ public/api/smilestudio/queue/quotas/
 public/api/smilestudio/queue/poll.lock
 backups/
 
+
+# YouTube OAuth credentials (local only)
+scripts/youtube_client_secret.json
+scripts/youtube_token.json

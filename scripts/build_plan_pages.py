@@ -55,6 +55,7 @@ PLAN_TEMPLATE = """<!DOCTYPE html>
   <meta name="description" content="__SEO_DESCRIPTION__" />
   <meta name="keywords" content="__SEO_KEYWORDS__" />
   <link rel="canonical" href="__CANONICAL_URL__" />
+__ROBOTS_META__
 
   <!-- OGP for Social Sharing -->
   <meta property="og:type" content="article" />
@@ -908,7 +909,7 @@ PLAN_TEMPLATE = """<!DOCTYPE html>
           <th>間取り構成</th>
           <td>__ROOMS__</td>
           <th>LDK広さ</th>
-          <td>__LDK_TATAMI__帖</td>
+          <td>__LDK_TATAMI_DISPLAY__</td>
         </tr>
         <tr>
           <th>建物外寸（幅×奥行）</th>
@@ -1341,8 +1342,9 @@ def generate_insights(tsubo, floors, clean_dir, rooms, ldk, kitchen):
 
     kitchen_text = "対面型キッチンを採用し、料理中も家族の様子を見守れる安心のコミュニケーション動線。" if "対面" in str(kitchen) else "効率的な家事動線と作業スペースを確保したキッチン配置。"
 
-    lifestyle = f"{dir_text} {kitchen_text} LDKは広々{ldk}帖を確保しています。"
-    living_feature = f"LDK{ldk}帖の開放感と{clean_dir}向きの採光性"
+    ldk_phrase = f" LDKは広々{ldk}帖を確保しています。" if ldk else " 機能的な生活空間を確保しています。"
+    lifestyle = f"{dir_text} {kitchen_text}{ldk_phrase}"
+    living_feature = f"LDK{ldk}帖の開放感と{clean_dir}向きの採光性" if ldk else f"{clean_dir}向きの採光性と開放的な空間設計"
 
     building_footprint_tsubo = (tsubo if floors == 1 else tsubo * 0.55)
     recommended_site_tsubo = round(max(35.0, building_footprint_tsubo / 0.55 + 5.0), 1)
@@ -1370,9 +1372,8 @@ def build_plans_hub(plans):
         raw_direction = plan.get('entrance_direction', '南')
         clean_dir = raw_direction.replace('玄関', '').strip() if raw_direction else '南'
         rooms = plan.get('rooms', '3LDK')
-        ldk = plan.get('ldk_tatami', 16.0)
-
-        # 坪数カテゴリ
+        ldk = plan.get('ldk_tatami')
+        ldk_hub_suffix = f" ｜ 🍳 LDK {ldk}帖" if ldk else ""
         if tsubo < 26:
             tsubo_cat = "under25"
         elif tsubo <= 30:
@@ -1426,7 +1427,7 @@ def build_plans_hub(plans):
               </div>
             </div>
             <div class="hub-info">
-              <div class="hub-rooms-row">🚪 {rooms} ｜ 🍳 LDK {ldk}帖</div>
+              <div class="hub-rooms-row">🚪 {rooms}{ldk_hub_suffix}</div>
               <h2 class="hub-plan-title">{title}</h2>
               <div class="hub-footer">
                 <span class="hub-detail-btn">間取り原本 ＆ スライダー比較を見る ➜</span>
@@ -1506,7 +1507,7 @@ def build_plans_hub(plans):
           "postalCode": "350-2224",
           "addressRegion": "埼玉県",
           "addressLocality": "鶴ヶ島市",
-          "streetAddress": "町屋76番地5",
+          "streetAddress": "町屋176番地5",
           "addressCountry": "JP"
         }}
       }}
@@ -2068,7 +2069,6 @@ def build_all_plans():
         filename = f"{id_slug}.html"
         file_path = os.path.join(OUT_DIR, filename)
         canonical_url = f"https://t-smile.co.jp/plans/detail/{filename}"
-        generated_urls.append(canonical_url)
 
         title = plan.get('title', '')
         tsubo = plan.get('total_tsubo', 30.0)
@@ -2081,7 +2081,16 @@ def build_all_plans():
         display_dir = f"{clean_dir}玄関"
 
         rooms = plan.get('rooms', '3LDK')
-        ldk = plan.get('ldk_tatami', 16.0)
+        ldk = plan.get('ldk_tatami')
+        ldk_display = f"{ldk}帖" if ldk else "—"
+        ldk_desc_part = f"、LDK{ldk}帖" if ldk else ""
+
+        is_non_residential = any(k in f"{title} {rooms}" for k in ('事務所', '店舗'))
+        is_too_small = float(tsubo) < 15.0
+        is_noindex = is_non_residential or is_too_small
+        robots_meta = '  <meta name="robots" content="noindex, follow" />' if is_noindex else ''
+        if not is_noindex:
+            generated_urls.append(canonical_url)
         kitchen = plan.get('kitchen_type', '対面型')
         desc = plan.get('description', '')
         tags = plan.get('tags', [])
@@ -2242,7 +2251,9 @@ def build_all_plans():
             tsubo_unit_man = 68.0
 
         seo_title = f"【本体約{cost_body_min}万円〜｜坪単価約{tsubo_unit_man}万】{title}（{tsubo}坪・{rooms}）間取り図・3Dパース・建築費用 | 株式会社住ま居る"
-        seo_description = f"{desc} 延床面積{sqm}㎡（{tsubo}坪）、{display_dir}、{rooms}、LDK{ldk}帖。本体約{cost_body_min}万円〜、月々返済約{monthly_pay}万円。埼玉県全域（さいたま市・川口市・戸田市・越谷市・春日部市・川越市・鶴ヶ島市等）対応の完全自由設計3D間取りプラン。"
+        if is_non_residential:
+            seo_title = f"【店舗・事務所併用 参考プラン】{title}（{tsubo}坪）間取り図・3Dパース | 株式会社住ま居る"
+        seo_description = f"{desc} 延床面積{sqm}㎡（{tsubo}坪）、{display_dir}、{rooms}{ldk_desc_part}。本体約{cost_body_min}万円〜、月々返済約{monthly_pay}万円。埼玉県全域（さいたま市・川口市・戸田市・越谷市・春日部市・川越市・鶴ヶ島市等）対応の完全自由設計3D間取りプラン。"
         seo_keywords = f"注文住宅 間取り, {tsubo}坪 間取り, 注文住宅 概算費用, 月々返済額, {rooms}, {display_dir}, 埼玉 工務店, さいたま市 注文住宅, 川口市 注文住宅, 越谷市 注文住宅, 春日部市 注文住宅, 鶴ヶ島 注文住宅, 川越 注文住宅, 3Dパース, 株式会社住ま居る"
 
         # 案1公開ルール：原図幾何照合に合格したプランにのみ図面直下へ「間取り工房で開く」ボタンを表示
@@ -2267,6 +2278,7 @@ def build_all_plans():
             "__SEO_DESCRIPTION__": seo_description,
             "__SEO_KEYWORDS__": seo_keywords,
             "__CANONICAL_URL__": canonical_url,
+            "__ROBOTS_META__": robots_meta,
             "__OG_IMAGE__": og_image,
             "__JSON_TITLE__": json.dumps(title, ensure_ascii=False),
             "__JSON_DESC__": json.dumps(desc, ensure_ascii=False),
@@ -2279,7 +2291,8 @@ def build_all_plans():
             "__ENTRANCE_DIRECTION__": clean_dir,
             "__ROOMS__": rooms,
             "__ROOMS_COUNT__": str(rooms_count),
-            "__LDK_TATAMI__": str(ldk),
+            "__LDK_TATAMI__": str(ldk) if ldk else "",
+            "__LDK_TATAMI_DISPLAY__": ldk_display,
             "__KITCHEN_TYPE__": kitchen,
             "__MAX_WIDTH_M__": str(max_w),
             "__MAX_DEPTH_M__": str(max_d),
@@ -2293,6 +2306,7 @@ def build_all_plans():
             "__INSIGHT_LIFESTYLE__": insight_lifestyle,
             "__RECOMMENDED_SITE_TSUBO__": rec_site_tsubo,
             "__COST_BODY_MIN__": cost_body_min,
+            "__COST_BODY_MIN_NUM__": str(int(round(tsubo_f * 78)) * 10000),
             "__COST_BODY_MAX__": cost_body_max,
             "__COST_TOTAL_MIN__": cost_total_min,
             "__COST_TOTAL_MAX__": cost_total_max,

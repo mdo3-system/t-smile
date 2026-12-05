@@ -267,9 +267,10 @@ def generate_single_qa_page(item, header_html, footer_html):
     if item.get('youtubeVideoId'):
         yt_id = item['youtubeVideoId']
         video_embed_html = f"""
-        <div style="margin: 2rem 0; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.15);">
-          <div style="position: relative; padding-bottom: 56.25%; height: 0;">
-            <iframe src="https://www.youtube.com/embed/{yt_id}" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen title="{item['question']}"></iframe>
+        <div style="margin: 2rem auto; max-width: 340px; border-radius: 14px; overflow: hidden; box-shadow: 0 8px 24px rgba(0,0,0,0.25); background: #020617; border: 1.5px solid #334155;">
+          <div style="padding: 8px 12px; background: #1e293b; color: #f87171; font-size: 0.82rem; font-weight: 800;">📱 ショート解説動画（YouTube Shorts）</div>
+          <div style="position: relative; width: 100%; aspect-ratio: 9 / 16;">
+            <iframe src="https://www.youtube.com/embed/{yt_id}?rel=0&playsinline=1&loop=1&playlist={yt_id}" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen title="{item['question']}"></iframe>
           </div>
         </div>
         """
@@ -379,7 +380,7 @@ def generate_single_qa_page(item, header_html, footer_html):
         <p style="margin: 0; font-size: 0.92rem; color: #475569;">夫婦のスマホで意見をまとめられる無料AI家づくりカルテや、703プランの自由設計シミュレーションを公開中。</p>
         <div style="display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin-top: 1.2rem;">
           <a href="/madori-consultation/" class="qa-cta-btn" style="margin-top: 0;">💬 夫婦のAI間取り相談カルテを開く ➜</a>
-          <a href="/plans/index.html" class="qa-cta-btn" style="background: linear-gradient(135deg, #0284c7, #38bdf8); margin-top: 0;">📐 703プラン集から選ぶ ➜</a>
+          <a href="/plans/" class="qa-cta-btn" style="background: linear-gradient(135deg, #0284c7, #38bdf8); margin-top: 0;">📐 703プラン集から選ぶ ➜</a>
         </div>
       </div>
     </div>

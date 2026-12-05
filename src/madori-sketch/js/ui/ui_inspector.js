@@ -199,14 +199,85 @@ function renderSubToolbar() {
 
     if (tool === 'wall') {
         const wSub = state.subWallType || 'wall';
-        const names = { wall: '通常壁（外壁/内壁自動）', tarekabe: 'たれ壁（上部下がり壁・点線）', koshikabe: '腰壁（高さ1,000mm手すり壁）', agarikamachi: '上り框（玄関段差）' };
-        const diagActive = !!state.diagonalWallMode;
+        const names = { wall: '通常壁（外壁/内壁自動）', tarekabe: 'たれ壁（上部下がり壁・点線）', koshikabe: '腰壁（手すり壁・対面カウンター壁）', agarikamachi: '上り框（玄関段差）' };
+        const drawShape = state.wallDrawShape || (state.diagonalWallMode ? 'diagonal' : 'ortho');
+        const arcPreset = state.wallArcPreset || 'quarter';
+        const arcFlip = !!state.wallArcFlip;
+        const defHeights = state.subWallHeights || { wall: 2450, koshikabe: 1000, tarekabe: 550, agarikamachi: 180 };
+        const curH = defHeights[wSub] || (wSub === 'koshikabe' ? 1000 : (wSub === 'tarekabe' ? 550 : (wSub === 'agarikamachi' ? 180 : 2450)));
+
+        let heightControlsHtml = '';
+        if (wSub === 'koshikabe') {
+            const presets = [700, 800, 900, 1000, 1100, 1200];
+            const btns = presets.map(h => {
+                const isAct = curH === h;
+                return `<button type="button" onpointerdown="event.preventDefault(); setSubWallDefaultHeightMm(${h})" onclick="setSubWallDefaultHeightMm(${h})" class="px-1.5 py-0.5 rounded text-[10px] font-bold border transition shrink-0 ${isAct ? 'bg-amber-500 text-slate-950 border-amber-300 shadow' : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-600'}">${h}${h === 1000 ? '(標準)' : ''}</button>`;
+            }).join('');
+            heightControlsHtml = `
+                <div class="inline-flex items-center gap-1 bg-amber-950/40 border border-amber-500/40 rounded-lg px-2 py-0.5 shrink-0">
+                    <span class="text-[11px] font-bold text-amber-300">腰壁高:</span>
+                    ${btns}
+                    <input type="number" step="50" min="400" max="1800" value="${curH}" onchange="setSubWallDefaultHeightMm(parseInt(this.value, 10), true)" class="w-16 bg-slate-950 border border-amber-500/50 rounded px-1.5 py-0.5 text-[11px] text-amber-200 font-bold mono-num text-right" title="腰壁の高さ(mm)">
+                    <span class="text-[10px] text-amber-300">mm</span>
+                </div>
+            `;
+        } else if (wSub === 'tarekabe') {
+            const presets = [300, 450, 550, 600];
+            const btns = presets.map(h => {
+                const isAct = curH === h;
+                return `<button type="button" onpointerdown="event.preventDefault(); setSubWallDefaultHeightMm(${h})" onclick="setSubWallDefaultHeightMm(${h})" class="px-1.5 py-0.5 rounded text-[10px] font-bold border transition shrink-0 ${isAct ? 'bg-sky-500 text-slate-950 border-sky-300 shadow' : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-600'}">${h}${h === 550 ? '(標準)' : ''}</button>`;
+            }).join('');
+            heightControlsHtml = `
+                <div class="inline-flex items-center gap-1 bg-sky-950/40 border border-sky-500/40 rounded-lg px-2 py-0.5 shrink-0">
+                    <span class="text-[11px] font-bold text-sky-300">垂れ下がり:</span>
+                    ${btns}
+                    <input type="number" step="50" min="200" max="1500" value="${curH}" onchange="setSubWallDefaultHeightMm(parseInt(this.value, 10), true)" class="w-16 bg-slate-950 border border-sky-500/50 rounded px-1.5 py-0.5 text-[11px] text-sky-200 font-bold mono-num text-right" title="たれ壁の下がり寸法(mm)">
+                    <span class="text-[10px] text-sky-300">mm</span>
+                </div>
+            `;
+        } else if (wSub === 'wall') {
+            const presets = [2400, 2450, 2500, 2700];
+            const btns = presets.map(h => {
+                const isAct = curH === h;
+                return `<button type="button" onpointerdown="event.preventDefault(); setSubWallDefaultHeightMm(${h})" onclick="setSubWallDefaultHeightMm(${h})" class="px-1.5 py-0.5 rounded text-[10px] font-bold border transition shrink-0 ${isAct ? 'bg-amber-500 text-slate-950 border-amber-300 shadow' : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-600'}">${h}${h === 2450 ? '(標準)' : ''}</button>`;
+            }).join('');
+            heightControlsHtml = `
+                <div class="inline-flex items-center gap-1 bg-slate-900/90 border border-slate-700 rounded-lg px-2 py-0.5 shrink-0">
+                    <span class="text-[11px] font-bold text-slate-300">壁高:</span>
+                    ${btns}
+                </div>
+            `;
+        }
+
+        let arcControlsHtml = '';
+        if (drawShape === 'arc') {
+            const arcPresets = [
+                { id: 'quarter', label: '1/4円(90°R)' },
+                { id: 'semi', label: '半円(180°)' },
+                { id: 'gentle', label: 'ゆるR(60°)' }
+            ];
+            const arcBtns = arcPresets.map(ap => {
+                const isAct = arcPreset === ap.id;
+                return `<button type="button" onpointerdown="event.preventDefault(); setWallArcPreset('${ap.id}')" onclick="setWallArcPreset('${ap.id}')" class="px-1.5 py-0.5 rounded text-[10px] font-bold border transition shrink-0 ${isAct ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow' : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-600'}">${ap.label}</button>`;
+            }).join('');
+            arcControlsHtml = `
+                <div class="inline-flex items-center gap-1 bg-emerald-950/50 border border-emerald-500/50 rounded-lg px-2 py-0.5 shrink-0">
+                    ${arcBtns}
+                    <button type="button" onpointerdown="event.preventDefault(); toggleWallArcFlip()" onclick="toggleWallArcFlip()" class="px-1.5 py-0.5 rounded text-[10px] font-bold border transition shrink-0 ${arcFlip ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 hover:bg-slate-700 text-emerald-200 border-emerald-500/50'}" title="円弧のふくらみ方向を反転します">⇄ ${arcFlip ? '反転中' : '向き反転'}</button>
+                </div>
+            `;
+        }
+
         container.innerHTML = `
             <span class="text-xs font-black text-amber-400 mr-1 shrink-0"><i class="fa-solid fa-pen-nib mr-1"></i>${names[wSub] || '壁'}:</span>
-            <button type="button" onclick="toggleDiagonalWallMode()" class="px-2 py-0.5 rounded text-[11px] font-bold border transition shrink-0 ${diagActive ? 'bg-amber-500 text-slate-950 border-amber-300 shadow' : 'bg-slate-800 text-slate-300 border-slate-600 hover:text-white'}" title="水平・垂直の直交スナップと、斜め壁（45°・自由角）作図を切り替えます">
-                <i class="fa-solid fa-slash mr-1"></i>${diagActive ? '📐 斜め壁ON' : '┼ 直交(水平/垂直)'}
-            </button>
-            <span class="text-xs text-slate-200 shrink-0 hidden sm:inline">始点〜終点ドラッグ（または2点クリック）で作図 ／ 既存壁は「編集」で数値移動・端点追随</span>
+            <div class="inline-flex items-center rounded-lg overflow-hidden border border-slate-600 shrink-0">
+                <button type="button" id="btnWallShapeOrtho" onpointerdown="event.preventDefault(); setWallDrawShape('ortho')" onclick="setWallDrawShape('ortho')" class="px-2 py-0.5 text-[11px] font-bold transition ${drawShape === 'ortho' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:text-white'}" title="水平・垂直の直交スナップ作図">┼ 直交</button>
+                <button type="button" id="btnWallShapeDiagonal" onpointerdown="event.preventDefault(); setWallDrawShape('diagonal')" onclick="setWallDrawShape('diagonal')" class="px-2 py-0.5 text-[11px] font-bold border-l border-slate-600 transition ${drawShape === 'diagonal' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:text-white'}" title="45°・自由角の斜め壁作図">📐 斜め</button>
+                <button type="button" id="btnWallShapeArc" onpointerdown="event.preventDefault(); setWallDrawShape('arc')" onclick="setWallDrawShape('arc')" class="px-2 py-0.5 text-[11px] font-bold border-l border-slate-600 transition ${drawShape === 'arc' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:text-white'}" title="半円・1/4円Rなどの円弧壁作図（バルコニーR・曲線壁対応）">⌒ 円弧(R)</button>
+            </div>
+            ${arcControlsHtml}
+            ${heightControlsHtml}
+            <span class="text-xs text-slate-200 shrink-0 hidden xl:inline">${drawShape === 'arc' ? '始点→終点をドラッグ（または2点タップ）で円弧壁を作成' : '上書き作図で前の壁を自動更新 ／ 既存壁は「編集」で数値移動'}</span>
             <button onclick="openManualModal()" class="ml-auto px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[11px] font-bold shrink-0">📖 使い方</button>
         `;
     } else if (tool === 'pillar') {
@@ -318,14 +389,33 @@ function renderSubToolbar() {
         ];
         let btns = catList.map(c => {
             const isAct = (state.subFixtureCategory || 'KITCHEN') === c.id;
-            return `<button onclick="state.subFixtureCategory='${c.id}';state.subFixtureType='${c.id}';state.subKitchenType=(('${c.id}'==='KITCHEN_L')?'L':'I');renderSubToolbar();" class="px-2 py-1 rounded text-xs font-bold transition shrink-0 ${isAct ? 'bg-amber-500 text-slate-950 shadow' : 'bg-slate-800 text-slate-300 hover:text-white'}">${c.icon}${c.label}</button>`;
+            return `<button onclick="state.subFixtureCategory='${c.id}';state.subFixtureType='${c.id}';state.subKitchenType=(('${c.id}'==='KITCHEN_L')?'L':'I');state.subFixtureRotManual=false;renderSubToolbar();" class="px-2 py-1 rounded text-xs font-bold transition shrink-0 ${isAct ? 'bg-amber-500 text-slate-950 shadow' : 'bg-slate-800 text-slate-300 hover:text-white'}">${c.icon}${c.label}</button>`;
         }).join('');
+
+        const curRot = (((state.subFixtureRot || 0) % 360) + 360) % 360;
+        const isSubKL = (state.subFixtureCategory === 'KITCHEN_L') || (state.subFixtureCategory === 'KITCHEN' && state.subKitchenType === 'L');
+        const snapOn = state.subFixtureWallSnap !== false;
+        const orientBtns = `
+            <div class="inline-flex items-center gap-0.5 bg-slate-900 border border-amber-500/40 rounded px-1 py-0.5 shrink-0">
+                <span class="text-[10px] text-amber-300 font-bold mr-0.5">${isSubKL ? '基準角:' : '向き:'}</span>
+                <button type="button" onclick="rotateFixturePreset(0)" class="px-1.5 py-0.5 rounded text-[10px] font-bold ${curRot === 0 ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'}">${isSubKL ? '↖北西' : '↑北背(0°)'}</button>
+                <button type="button" onclick="rotateFixturePreset(90)" class="px-1.5 py-0.5 rounded text-[10px] font-bold ${curRot === 90 ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'}">${isSubKL ? '↗北東' : '→東背(90°)'}</button>
+                <button type="button" onclick="rotateFixturePreset(180)" class="px-1.5 py-0.5 rounded text-[10px] font-bold ${curRot === 180 ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'}">${isSubKL ? '↘南東' : '↓南背(180°)'}</button>
+                <button type="button" onclick="rotateFixturePreset(270)" class="px-1.5 py-0.5 rounded text-[10px] font-bold ${curRot === 270 ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'}">${isSubKL ? '↙南西' : '←西背(270°)'}</button>
+            </div>
+        `;
+        const snapBtn = `
+            <button type="button" onclick="toggleFixtureWallSnap()" class="px-2 py-1 rounded text-xs font-bold border transition shrink-0 ${snapOn ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200' : 'bg-slate-800 border-slate-600 text-slate-300'}" title="壁際で自動吸着するか、グリッド上の任意の位置に自由配置するかを切り替えます">
+                ${snapOn ? '🧲 壁吸着:ON' : '✋ 自由配置'}
+            </button>
+        `;
 
         container.innerHTML = `
             <div class="flex items-center gap-1 overflow-x-auto py-0.5">
-                <button onclick="rotateFixturePreset()" class="px-2 py-1 rounded bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-bold shrink-0"><i class="fa-solid fa-rotate-right"></i> ${state.subFixtureRot || 0}°</button>
+                <button type="button" onclick="rotateFixturePreset()" class="px-2 py-1 rounded bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-bold shrink-0"><i class="fa-solid fa-rotate-right"></i> 90°回転(${curRot}°)</button>
+                ${orientBtns}
+                ${snapBtn}
                 ${btns}
-                <span class="text-[11px] text-amber-300 font-bold ml-1 shrink-0">💡 図面上をタップで壁に自動吸着配置</span>
             </div>
         `;
     } else if (tool === 'box3d') {
@@ -337,14 +427,60 @@ function renderSubToolbar() {
             <input type="number" step="50" value="${state.subBoxLevelMm || 0}" onchange="state.subBoxLevelMm=parseInt(this.value)||0;" class="w-20 bg-slate-900 border border-slate-700 rounded px-2 py-0.5 text-xs text-amber-300 font-bold mono-num">
             <span class="text-[11px] text-slate-400">mm（ドラッグで範囲を作成）</span>
         `;
-    } else if (tool === 'room') {
-        const curR = state.subRoomType || 'LDK';
-        const rChips = Object.keys(ROOM_TYPES).map(k => {
-            const rt = ROOM_TYPES[k];
-            const isAct = curR === k;
-            return `<button onclick="state.subRoomType='${k}';renderSubToolbar();" class="px-2 py-1 rounded text-xs font-bold border shrink-0 ${isAct ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 text-slate-300 border-slate-700'}">${rt.label}</button>`;
-        }).join('');
-        container.innerHTML = `<div class="flex items-center gap-1 overflow-x-auto">${rChips}</div>`;
+    } else if (tool === 'room' || ['fukinuke', 'doma', 'koagari', 'tatami', 'nakaniwa', 'balcony', 'tenjo'].includes(tool)) {
+        const spaceToolMap = {
+            'room': state.subRoomType || 'LDK',
+            'fukinuke': 'VOID',
+            'doma': 'DOMA',
+            'koagari': 'KOAGARI',
+            'tatami': 'TATAMI',
+            'nakaniwa': 'NAKANIWA',
+            'balcony': 'BALCONY',
+            'tenjo': 'TENJO'
+        };
+        const curR = spaceToolMap[tool] || 'LDK';
+        const shapeMode = state.roomDrawShape || 'rect';
+        const ptLen = (state.roomPolyPoints || []).length;
+        const polyEdgeMode = state.roomPolyEdgeMode || 'line';
+        const polyArcPreset = state.roomPolyArcPreset || 'quarter';
+        const polyArcFlip = !!state.roomPolyArcFlip;
+        const shapeBtns = `
+            <div class="inline-flex items-center rounded-lg overflow-hidden border border-slate-600 shrink-0 mr-1">
+                <button type="button" id="btnRoomShapeRect" onpointerdown="event.preventDefault(); setRoomDrawShape('rect')" onclick="setRoomDrawShape('rect')" class="px-2 py-0.5 text-[11px] font-bold transition ${shapeMode === 'rect' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:text-white'}" title="ドラッグで矩形（長方形・正方形）を作成">□ 矩形</button>
+                <button type="button" id="btnRoomShapePoly" onpointerdown="event.preventDefault(); setRoomDrawShape('polygon')" onclick="setRoomDrawShape('polygon')" class="px-2 py-0.5 text-[11px] font-bold border-l border-slate-600 transition ${shapeMode === 'polygon' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:text-white'}" title="頂点を順番にタップしてL字・凹凸・円弧Rなど任意の多角形で作成">⬠ 多角形</button>
+            </div>
+        `;
+        const polyArcBtns = (shapeMode === 'polygon' && polyEdgeMode === 'arc') ? `
+            <button type="button" onpointerdown="event.preventDefault(); setRoomPolyArcPreset('quarter')" onclick="setRoomPolyArcPreset('quarter')" class="px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${polyArcPreset === 'quarter' ? 'bg-sky-500 text-slate-950 border-sky-300' : 'bg-slate-800 text-slate-200 border-slate-600'}">1/4円R</button>
+            <button type="button" onpointerdown="event.preventDefault(); setRoomPolyArcPreset('semi')" onclick="setRoomPolyArcPreset('semi')" class="px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${polyArcPreset === 'semi' ? 'bg-sky-500 text-slate-950 border-sky-300' : 'bg-slate-800 text-slate-200 border-slate-600'}">半円</button>
+            <button type="button" onpointerdown="event.preventDefault(); setRoomPolyArcPreset('gentle')" onclick="setRoomPolyArcPreset('gentle')" class="px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${polyArcPreset === 'gentle' ? 'bg-sky-500 text-slate-950 border-sky-300' : 'bg-slate-800 text-slate-200 border-slate-600'}">ゆるR</button>
+            <button type="button" onpointerdown="event.preventDefault(); toggleRoomPolyArcFlip()" onclick="toggleRoomPolyArcFlip()" class="px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${polyArcFlip ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 text-sky-200 border-sky-500/50'}">⇄ ${polyArcFlip ? '反転中' : '反転'}</button>
+        ` : '';
+        const polyControls = shapeMode === 'polygon' ? `
+            <div class="inline-flex items-center gap-1 bg-emerald-950/50 border border-emerald-500/50 rounded-lg px-2 py-0.5 shrink-0 mr-1">
+                <div class="inline-flex items-center rounded overflow-hidden border border-slate-600 shrink-0">
+                    <button type="button" id="btnRoomPolyEdgeLine" onpointerdown="event.preventDefault(); setRoomPolyEdgeMode('line')" onclick="setRoomPolyEdgeMode('line')" class="px-1.5 py-0.5 text-[10px] font-bold ${polyEdgeMode === 'line' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}">／ 直線</button>
+                    <button type="button" id="btnRoomPolyEdgeArc" onpointerdown="event.preventDefault(); setRoomPolyEdgeMode('arc')" onclick="setRoomPolyEdgeMode('arc')" class="px-1.5 py-0.5 text-[10px] font-bold border-l border-slate-600 ${polyEdgeMode === 'arc' ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-300'}">⌒ 円弧(R)</button>
+                </div>
+                ${polyArcBtns}
+                <span class="text-[11px] font-bold text-emerald-300 ml-0.5">点:${ptLen}</span>
+                <button type="button" onclick="if(typeof undoRoomPolyPoint==='function')undoRoomPolyPoint()" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold border border-slate-600">↩ 戻す</button>
+                <button type="button" id="btnFinishRoomPoly" onclick="if(typeof finishRoomPolygon==='function')finishRoomPolygon()" class="px-2 py-0.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-extrabold">✔ 確定(${ptLen >= 3 ? '作成可' : '3点〜'})</button>
+                <button type="button" onclick="if(typeof cancelRoomPoly==='function')cancelRoomPoly()" class="px-1.5 py-0.5 rounded bg-rose-900/70 hover:bg-rose-800 text-rose-200 text-[10px] font-bold">✖</button>
+            </div>
+        ` : '';
+        let rChips = '';
+        if (tool === 'room') {
+            rChips = Object.keys(ROOM_TYPES).map(k => {
+                const rt = ROOM_TYPES[k];
+                const isAct = curR === k;
+                return `<button onclick="state.subRoomType='${k}';renderSubToolbar();" class="px-2 py-1 rounded text-xs font-bold border shrink-0 ${isAct ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 text-slate-300 border-slate-700'}">${rt.label}</button>`;
+            }).join('');
+        } else {
+            const rt = ROOM_TYPES[curR] || { label: curR };
+            rChips = `<span class="text-xs font-bold text-amber-300 shrink-0">${rt.label}:</span><span class="text-[11px] text-slate-300 shrink-0">${shapeMode === 'polygon' ? '頂点をタップ→始点タップまたは「✔ 確定」で多角形作成' : 'ドラッグで範囲を作成'}</span>`;
+        }
+        container.innerHTML = `<div class="flex items-center gap-1 overflow-x-auto">${shapeBtns}${polyControls}${rChips}</div>`;
     } else if (tool === 'eraser') {
         container.innerHTML = `
             <span class="text-xs font-bold text-rose-400"><i class="fa-solid fa-trash-can mr-1"></i>削除 / 壁部分削除モード:</span>
@@ -519,9 +655,17 @@ function renderPropertyInspector() {
                     </div>
                 </div>
                 ` : ''}
-                <button type="button" onclick="flipLastOrSelectedOpening()" class="w-full py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-bold text-xs">
-                    <i class="fa-solid fa-repeat mr-1"></i>開閉向き反転（室内外・左右吊元切替）
-                </button>
+                <div class="grid grid-cols-3 gap-1.5 pt-0.5">
+                    <button type="button" onclick="flipSelectedOpeningAxis('x')" class="py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-500/40 font-bold text-[11px]" title="画面の左右方向に引き込み・吊元を反転します">
+                        ↔ 左右反転
+                    </button>
+                    <button type="button" onclick="flipSelectedOpeningAxis('y')" class="py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-500/40 font-bold text-[11px]" title="画面の上下方向に開閉面・レール側を反転します">
+                        ↕ 上下反転
+                    </button>
+                    <button type="button" onclick="flipLastOrSelectedOpening()" class="py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-200 border border-cyan-500/40 font-bold text-[11px]" title="上下左右の全4パターンを順送りで切り替えます">
+                        🔄 4方向順送り
+                    </button>
+                </div>
             </div>
         `;
     } else if (kind === 'fixture') {
@@ -560,13 +704,22 @@ function renderPropertyInspector() {
                     ` : ''}
                 </div>
                 ` : ''}
+                <div class="p-2 rounded-lg bg-slate-900/90 border border-cyan-500/30 space-y-1">
+                    <div class="text-[10px] font-bold text-cyan-300">📐 向き・配置基準 (赤い●印の位置・90°回転でW×D自動切替)</div>
+                    <div class="grid grid-cols-4 gap-1">
+                        <button type="button" onclick="setSelectedFixtureRotation(0)" class="py-1 rounded border text-[10px] font-bold ${(((obj.rot || 0) % 360 + 360) % 360 === 0) ? 'bg-cyan-500 text-slate-950 border-cyan-300' : 'bg-slate-800 text-slate-300 border-slate-700'}">${curKType === 'L' ? '↖北西(0°)' : '↑北背(0°)'}</button>
+                        <button type="button" onclick="setSelectedFixtureRotation(90)" class="py-1 rounded border text-[10px] font-bold ${(((obj.rot || 0) % 360 + 360) % 360 === 90) ? 'bg-cyan-500 text-slate-950 border-cyan-300' : 'bg-slate-800 text-slate-300 border-slate-700'}">${curKType === 'L' ? '↗北東(90°)' : '→東背(90°)'}</button>
+                        <button type="button" onclick="setSelectedFixtureRotation(180)" class="py-1 rounded border text-[10px] font-bold ${(((obj.rot || 0) % 360 + 360) % 360 === 180) ? 'bg-cyan-500 text-slate-950 border-cyan-300' : 'bg-slate-800 text-slate-300 border-slate-700'}">${curKType === 'L' ? '↘南東(180°)' : '↓南背(180°)'}</button>
+                        <button type="button" onclick="setSelectedFixtureRotation(270)" class="py-1 rounded border text-[10px] font-bold ${(((obj.rot || 0) % 360 + 360) % 360 === 270) ? 'bg-cyan-500 text-slate-950 border-cyan-300' : 'bg-slate-800 text-slate-300 border-slate-700'}">${curKType === 'L' ? '↙南西(270°)' : '←西背(270°)'}</button>
+                    </div>
+                </div>
                 <div class="grid grid-cols-3 gap-1.5">
                     <div>
-                        <label class="text-[10px] text-slate-400 block">${curKType === 'L' ? '長辺 W(mm)' : '幅 W(mm)'}</label>
+                        <label class="text-[10px] text-slate-400 block">${curKType === 'L' ? '横幅 W(mm)' : '横幅 W(X方向mm)'}</label>
                         <input type="number" step="50" value="${curWMm}" onchange="updateSelectedFixtureDims(parseInt(this.value), null, null)" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white font-bold mono-num">
                     </div>
                     <div>
-                        <label class="text-[10px] text-slate-400 block">${curKType === 'L' ? '短辺 D(mm)' : '奥行 D(mm)'}</label>
+                        <label class="text-[10px] text-slate-400 block">${curKType === 'L' ? '縦幅 D(mm)' : '縦奥行 D(Y方向mm)'}</label>
                         <input type="number" step="50" value="${curDMm}" onchange="updateSelectedFixtureDims(null, parseInt(this.value), null)" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white font-bold mono-num">
                     </div>
                     <div>
@@ -575,9 +728,9 @@ function renderPropertyInspector() {
                     </div>
                 </div>
                 <div class="grid grid-cols-3 gap-1.5 pt-1">
-                    <button onclick="rotateSelectedFixture()" class="py-1.5 rounded bg-cyan-600/25 hover:bg-cyan-600/40 text-cyan-200 border border-cyan-500/40 font-bold text-[11px]">🔄 90°回転</button>
-                    <button onclick="flipSelectedFixture('x')" class="py-1.5 rounded bg-amber-600/25 hover:bg-amber-600/40 text-amber-200 border border-amber-500/40 font-bold text-[11px]">↔ 左右反転</button>
-                    <button onclick="flipSelectedFixture('y')" class="py-1.5 rounded bg-amber-600/25 hover:bg-amber-600/40 text-amber-200 border border-amber-500/40 font-bold text-[11px]">↕ 上下反転</button>
+                    <button type="button" onclick="rotateSelectedFixture()" class="py-1.5 rounded bg-cyan-600/25 hover:bg-cyan-600/40 text-cyan-200 border border-cyan-500/40 font-bold text-[11px]">🔄 90°回転</button>
+                    <button type="button" onclick="flipSelectedFixture('x')" class="py-1.5 rounded border font-bold text-[11px] ${obj.flipX ? 'bg-amber-500 text-slate-950 border-amber-300 shadow' : 'bg-amber-600/25 hover:bg-amber-600/40 text-amber-200 border-amber-500/40'}">↔ 左右反転${obj.flipX ? '(ON)' : ''}</button>
+                    <button type="button" onclick="flipSelectedFixture('y')" class="py-1.5 rounded border font-bold text-[11px] ${obj.flipY ? 'bg-amber-500 text-slate-950 border-amber-300 shadow' : 'bg-amber-600/25 hover:bg-amber-600/40 text-amber-200 border-amber-500/40'}">↕ 上下反転${obj.flipY ? '(ON)' : ''}</button>
                 </div>
             </div>
         `;
@@ -624,6 +777,11 @@ function renderPropertyInspector() {
         const cfg = (typeof window.getStairModularConfig === 'function')
             ? window.getStairModularConfig(obj)
             : { i1Steps: obj.steps || 13, c1Steps: 0, c1Dir: 'right', i2Steps: 0, c2Steps: 0, c2Dir: 'right', i3Steps: 0, totalSteps: obj.steps || 13 };
+        const floorHeightMm = obj.floorHeightMm || 2630;
+        const safeTotalSteps = Math.max(1, cfg.totalSteps || obj.steps || 14);
+        const calcRiserMm = Math.round(floorHeightMm / safeTotalSteps);
+        const isRiserWarn = (calcRiserMm > 225 || calcRiserMm < 155);
+        const isStepMismatch = (typeof obj.steps === 'number' && obj.steps > 0 && obj.steps !== safeTotalSteps);
 
         const stepOptions = (maxN, selectedVal, zeroLabel) => {
             let html = '';
@@ -638,12 +796,28 @@ function renderPropertyInspector() {
             <div class="flex items-center justify-between border-b border-slate-700 pb-2 mb-2">
                 <span class="text-xs font-bold text-amber-300"><i class="fa-solid fa-stairs mr-1.5"></i>階段の仕様・I部/踊り場段数・向き編集</span>
                 <div class="flex items-center gap-1">
-                    <span class="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-[10px] font-bold">計${cfg.totalSteps}段</span>
+                    <span class="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-[10px] font-bold">計${safeTotalSteps}段</span>
                     <button type="button" onclick="deleteSelectedItem()" class="px-2 py-1 rounded bg-rose-600/30 text-[11px] text-rose-200 font-bold hover:bg-rose-600/50"><i class="fa-solid fa-trash mr-1"></i>削除</button>
                     <button type="button" onclick="state.selectedItem=null;renderPropertyInspector();request2DRedraw();" class="text-slate-400 hover:text-white px-1.5"><i class="fa-solid fa-xmark"></i></button>
                 </div>
             </div>
             <div class="space-y-2 text-xs">
+                <div class="p-2 rounded-xl border ${isRiserWarn || isStepMismatch ? 'bg-rose-950/40 border-rose-500/60' : 'bg-slate-900/90 border-slate-700/80'} space-y-1">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-[10px] font-bold text-slate-300">階高と蹴上の自動整合:</span>
+                        <select onchange="updateSelectedStairSpec('floorHeightMm', parseInt(this.value, 10))" class="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[10px] text-cyan-300 font-bold mono-num">
+                            <option value="2630" ${floorHeightMm === 2630 ? 'selected' : ''}>階高 2,630mm (標準)</option>
+                            <option value="2750" ${floorHeightMm === 2750 ? 'selected' : ''}>階高 2,750mm</option>
+                            <option value="2850" ${floorHeightMm === 2850 ? 'selected' : ''}>階高 2,850mm (高天井)</option>
+                            <option value="3000" ${floorHeightMm === 3000 ? 'selected' : ''}>階高 3,000mm</option>
+                        </select>
+                    </div>
+                    <div class="flex items-center justify-between text-[10px] mono-num">
+                        <span class="text-slate-300">自動計算蹴上: <strong class="${isRiserWarn ? 'text-rose-300' : 'text-emerald-300'}">${calcRiserMm}mm</strong> × ${safeTotalSteps}段 = ${calcRiserMm * safeTotalSteps}mm</span>
+                        ${isRiserWarn ? '<span class="px-1.5 py-0.5 rounded bg-rose-600/40 text-rose-200 font-bold">⚠ 蹴上過大/過小</span>' : '<span class="text-emerald-400 font-bold">✓ 適正</span>'}
+                    </div>
+                    ${isStepMismatch ? `<div class="text-[10px] text-amber-300 font-bold">⚠ 保存段数(${obj.steps}段)と構成合計(${safeTotalSteps}段)が不一致のため自動同期します</div>` : ''}
+                </div>
                 <div>
                     <label class="text-[10px] text-amber-300 block font-bold mb-0.5">定型形状プリセット (ワンタップ切替)</label>
                     <select onchange="updateSelectedStairShape(this.value)" class="w-full bg-slate-900 border border-amber-500/50 rounded px-2 py-1 text-white font-bold text-xs">
@@ -836,6 +1010,7 @@ function renderPropertyInspector() {
             { label: 'トイレ', type: 'TOILET' },
             { label: 'クローゼット', type: 'CLOSET' },
             { label: '収納', type: 'SHUNO' },
+            { label: '階段上収納', type: 'SHUNO', levelMm: 1000 },
             { label: 'WIC', type: 'WIC' },
             { label: 'パントリー', type: 'STORAGE' },
             { label: '納戸', type: 'STORAGE' },
@@ -845,12 +1020,15 @@ function renderPropertyInspector() {
         ];
         const chipHtml = quickChips.map(c => {
             const active = curName === c.label ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold' : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-600';
-            return `<button type="button" onclick="applyRoomNameChip('${c.label}', '${c.type}')" class="px-1.5 py-0.5 rounded border text-[10px] ${active}">${c.label}</button>`;
+            const lvlArg = c.levelMm !== undefined ? `, ${c.levelMm}` : '';
+            return `<button type="button" onclick="applyRoomNameChip('${c.label}', '${c.type}'${lvlArg})" class="px-1.5 py-0.5 rounded border text-[10px] ${active}">${c.label}</button>`;
         }).join('');
+
+        const curLevelMm = (typeof obj.levelMm === 'number' && !isNaN(obj.levelMm)) ? obj.levelMm : (obj.type === 'KOAGARI' ? 300 : 0);
 
         panel.innerHTML = `
             <div class="flex items-center justify-between border-b border-slate-700 pb-2 mb-2">
-                <span class="text-xs font-bold text-white"><i class="fa-solid fa-vector-square text-amber-400 mr-1"></i>${safeName || rt.label} (${jyo}帖 / ${areaM2.toFixed(1)}㎡)</span>
+                <span class="text-xs font-bold text-white"><i class="fa-solid fa-vector-square text-amber-400 mr-1"></i>${safeName || rt.label} (${jyo}帖 / ${areaM2.toFixed(1)}㎡${curLevelMm > 0 ? ` / FL+${curLevelMm}mm` : ''})</span>
                 <div class="flex items-center gap-1">
                     <button onclick="deleteSelectedItem()" class="px-2 py-1 rounded bg-rose-600/30 text-[11px] text-rose-200 font-bold">削除</button>
                     <button onclick="state.selectedItem=null;renderPropertyInspector();request2DRedraw();" class="text-slate-400 hover:text-white px-1.5"><i class="fa-solid fa-xmark"></i></button>
@@ -860,7 +1038,7 @@ function renderPropertyInspector() {
                 <div>
                     <label class="block text-[10px] text-slate-400 mb-1">部屋名（自由入力）</label>
                     <div class="flex items-center gap-1.5">
-                        <input id="inpRoomCustomName" type="text" value="${safeName}" placeholder="例: 洗面室、階段、書斎..." oninput="updateSelectedRoomName(this.value, false)" onchange="updateSelectedRoomName(this.value, true)" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-white font-bold">
+                        <input id="inpRoomCustomName" type="text" value="${safeName}" placeholder="例: 階段上収納、洗面室、書斎..." oninput="updateSelectedRoomName(this.value, false)" onchange="updateSelectedRoomName(this.value, true)" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-white font-bold">
                         <button type="button" onclick="renameSelectedRoom()" title="定型名を順送り" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 text-[11px]">順送り</button>
                     </div>
                 </div>
@@ -871,6 +1049,20 @@ function renderPropertyInspector() {
                 <div class="flex items-center justify-between gap-2 pt-1">
                     <span class="text-[10px] text-slate-400 shrink-0">種別:</span>
                     <select onchange="changeSelectedRoomType(this.value)" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-white font-bold">${rmOptions}</select>
+                </div>
+                <div class="p-2 rounded-lg bg-amber-950/25 border border-amber-500/40 space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-[10px] font-bold text-amber-300">🪜 床高さ・階段上収納設定 (FL+mm):</span>
+                        <input type="number" step="50" min="0" max="1800" value="${curLevelMm}" onchange="updateSelectedRoomLevelMm(parseInt(this.value, 10))" class="w-24 bg-slate-950 border border-amber-500/50 rounded px-2 py-0.5 text-amber-200 font-bold mono-num text-right">
+                    </div>
+                    <div class="flex flex-wrap gap-1">
+                        <button type="button" onclick="updateSelectedRoomLevelMm(0)" class="px-1.5 py-0.5 rounded border text-[10px] ${curLevelMm === 0 ? 'bg-amber-500 text-slate-950 border-amber-300 font-bold' : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-600'}">標準床(FL+0)</button>
+                        <button type="button" onclick="updateSelectedRoomLevelMm(300)" class="px-1.5 py-0.5 rounded border text-[10px] ${curLevelMm === 300 ? 'bg-amber-500 text-slate-950 border-amber-300 font-bold' : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-600'}">小上り(+300)</button>
+                        <button type="button" onclick="updateSelectedRoomLevelMm(700)" class="px-1.5 py-0.5 rounded border text-[10px] ${curLevelMm === 700 ? 'bg-amber-500 text-slate-950 border-amber-300 font-bold' : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-600'}">階段上(+700)</button>
+                        <button type="button" onclick="updateSelectedRoomLevelMm(1000)" class="px-1.5 py-0.5 rounded border text-[10px] ${curLevelMm === 1000 ? 'bg-amber-500 text-slate-950 border-amber-300 font-bold' : 'bg-slate-800 hover:bg-slate-700 text-amber-200 border-amber-500/50'}">階段上収納(+1000/1m)</button>
+                        <button type="button" onclick="updateSelectedRoomLevelMm(1200)" class="px-1.5 py-0.5 rounded border text-[10px] ${curLevelMm === 1200 ? 'bg-amber-500 text-slate-950 border-amber-300 font-bold' : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-600'}">階段上(+1200)</button>
+                    </div>
+                    <div class="text-[9px] text-slate-300 leading-tight">※2(3)階の階段1〜4段目上に床高1m程度(+1000mm)で収納を配すと、下階階段の頭上高さを確保したまま階段を隠して収納を配置できます。</div>
                 </div>
                 <div class="flex items-center justify-between gap-2 pt-0.5">
                     <span class="text-[10px] text-slate-400">延床面積の計算:</span>
@@ -904,49 +1096,58 @@ function renderPropertyInspector() {
         if (curType === 'koshikabe') {
             const curH = obj.heightMm || 1000;
             heightUiHtml = `
-                <div class="space-y-1 bg-amber-950/20 p-2 rounded border border-amber-500/30">
-                    <div class="flex items-center justify-between gap-2">
-                        <span class="text-amber-300 font-bold">腰壁高さ(mm):</span>
-                        <input type="number" step="50" min="400" max="1800" value="${curH}" onchange="updateSelectedWallHeightMm(parseInt(this.value))" class="w-24 bg-slate-900 border border-amber-500/50 rounded px-2 py-1 text-white font-bold mono-num">
+                <div class="space-y-1.5 bg-amber-950/20 p-2 rounded border border-amber-500/30">
+                    <div class="flex items-center justify-between gap-1.5">
+                        <span class="text-amber-300 font-bold shrink-0">腰壁高さ(mm):</span>
+                        <div class="flex items-center gap-1">
+                            <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(Math.max(400, (findSelectedObject()?.heightMm || 1000) - 50))" onclick="updateSelectedWallHeightMm(Math.max(400, (findSelectedObject()?.heightMm || 1000) - 50))" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[11px] font-bold text-amber-200">-50</button>
+                            <input id="inpInspectorWallHeightMm" type="number" step="50" min="400" max="1800" value="${curH}" onchange="updateSelectedWallHeightMm(parseInt(this.value, 10), true)" class="w-20 bg-slate-900 border border-amber-500/50 rounded px-2 py-1 text-white font-bold mono-num text-right">
+                            <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(Math.min(1800, (findSelectedObject()?.heightMm || 1000) + 50))" onclick="updateSelectedWallHeightMm(Math.min(1800, (findSelectedObject()?.heightMm || 1000) + 50))" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[11px] font-bold text-amber-200">+50</button>
+                        </div>
                     </div>
-                    <div class="flex items-center gap-1 justify-end pt-0.5">
-                        <button type="button" onclick="updateSelectedWallHeightMm(800)" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 ${curH===800?'border border-amber-400 text-amber-300 font-bold':''}">800</button>
-                        <button type="button" onclick="updateSelectedWallHeightMm(900)" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 ${curH===900?'border border-amber-400 text-amber-300 font-bold':''}">900</button>
-                        <button type="button" onclick="updateSelectedWallHeightMm(1000)" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 ${curH===1000?'border border-amber-400 text-amber-300 font-bold':''}">1000(標準)</button>
-                        <button type="button" onclick="updateSelectedWallHeightMm(1100)" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 ${curH===1100?'border border-amber-400 text-amber-300 font-bold':''}">1100</button>
-                        <button type="button" onclick="updateSelectedWallHeightMm(1200)" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 ${curH===1200?'border border-amber-400 text-amber-300 font-bold':''}">1200</button>
+                    <div class="flex flex-wrap items-center gap-1 justify-end pt-0.5">
+                        <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(700)" onclick="updateSelectedWallHeightMm(700)" class="px-2 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-200 ${curH === 700 ? 'border border-amber-400 text-amber-300 font-bold bg-amber-500/20' : 'border border-slate-700'}">700</button>
+                        <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(800)" onclick="updateSelectedWallHeightMm(800)" class="px-2 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-200 ${curH === 800 ? 'border border-amber-400 text-amber-300 font-bold bg-amber-500/20' : 'border border-slate-700'}">800</button>
+                        <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(900)" onclick="updateSelectedWallHeightMm(900)" class="px-2 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-200 ${curH === 900 ? 'border border-amber-400 text-amber-300 font-bold bg-amber-500/20' : 'border border-slate-700'}">900</button>
+                        <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(1000)" onclick="updateSelectedWallHeightMm(1000)" class="px-2 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-200 ${curH === 1000 ? 'border border-amber-400 text-amber-300 font-bold bg-amber-500/20' : 'border border-slate-700'}">1000(標準)</button>
+                        <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(1100)" onclick="updateSelectedWallHeightMm(1100)" class="px-2 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-200 ${curH === 1100 ? 'border border-amber-400 text-amber-300 font-bold bg-amber-500/20' : 'border border-slate-700'}">1100</button>
+                        <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(1200)" onclick="updateSelectedWallHeightMm(1200)" class="px-2 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-200 ${curH === 1200 ? 'border border-amber-400 text-amber-300 font-bold bg-amber-500/20' : 'border border-slate-700'}">1200</button>
                     </div>
                 </div>
             `;
         } else if (curType === 'tarekabe') {
             const curDrop = obj.heightMm || 550;
             heightUiHtml = `
-                <div class="space-y-1 bg-sky-950/20 p-2 rounded border border-sky-500/30">
-                    <div class="flex items-center justify-between gap-2">
-                        <span class="text-sky-300 font-bold">たれ下がり寸法(mm):</span>
-                        <input type="number" step="50" min="200" max="1500" value="${curDrop}" onchange="updateSelectedWallHeightMm(parseInt(this.value))" class="w-24 bg-slate-900 border border-sky-500/50 rounded px-2 py-1 text-white font-bold mono-num">
+                <div class="space-y-1.5 bg-sky-950/20 p-2 rounded border border-sky-500/30">
+                    <div class="flex items-center justify-between gap-1.5">
+                        <span class="text-sky-300 font-bold shrink-0">たれ下がり寸法(mm):</span>
+                        <div class="flex items-center gap-1">
+                            <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(Math.max(200, (findSelectedObject()?.heightMm || 550) - 50))" onclick="updateSelectedWallHeightMm(Math.max(200, (findSelectedObject()?.heightMm || 550) - 50))" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[11px] font-bold text-sky-200">-50</button>
+                            <input id="inpInspectorWallHeightMm" type="number" step="50" min="200" max="1500" value="${curDrop}" onchange="updateSelectedWallHeightMm(parseInt(this.value, 10), true)" class="w-20 bg-slate-900 border border-sky-500/50 rounded px-2 py-1 text-white font-bold mono-num text-right">
+                            <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(Math.min(1500, (findSelectedObject()?.heightMm || 550) + 50))" onclick="updateSelectedWallHeightMm(Math.min(1500, (findSelectedObject()?.heightMm || 550) + 50))" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[11px] font-bold text-sky-200">+50</button>
+                        </div>
                     </div>
-                    <div class="flex items-center gap-1 justify-end pt-0.5">
-                        <button type="button" onclick="updateSelectedWallHeightMm(300)" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 ${curDrop===300?'border border-sky-400 text-sky-300 font-bold':''}">300</button>
-                        <button type="button" onclick="updateSelectedWallHeightMm(450)" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 ${curDrop===450?'border border-sky-400 text-sky-300 font-bold':''}">450</button>
-                        <button type="button" onclick="updateSelectedWallHeightMm(550)" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 ${curDrop===550?'border border-sky-400 text-sky-300 font-bold':''}">550(標準)</button>
-                        <button type="button" onclick="updateSelectedWallHeightMm(600)" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 ${curDrop===600?'border border-sky-400 text-sky-300 font-bold':''}">600</button>
+                    <div class="flex flex-wrap items-center gap-1 justify-end pt-0.5">
+                        <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(300)" onclick="updateSelectedWallHeightMm(300)" class="px-2 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-200 ${curDrop === 300 ? 'border border-sky-400 text-sky-300 font-bold bg-sky-500/20' : 'border border-slate-700'}">300</button>
+                        <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(450)" onclick="updateSelectedWallHeightMm(450)" class="px-2 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-200 ${curDrop === 450 ? 'border border-sky-400 text-sky-300 font-bold bg-sky-500/20' : 'border border-slate-700'}">450</button>
+                        <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(550)" onclick="updateSelectedWallHeightMm(550)" class="px-2 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-200 ${curDrop === 550 ? 'border border-sky-400 text-sky-300 font-bold bg-sky-500/20' : 'border border-slate-700'}">550(標準)</button>
+                        <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(600)" onclick="updateSelectedWallHeightMm(600)" class="px-2 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-200 ${curDrop === 600 ? 'border border-sky-400 text-sky-300 font-bold bg-sky-500/20' : 'border border-slate-700'}">600</button>
                     </div>
                 </div>
             `;
         } else if (curType === 'wall') {
             const curH = obj.heightMm || 2450;
             heightUiHtml = `
-                <div class="space-y-1 bg-slate-800/50 p-2 rounded border border-slate-700">
+                <div class="space-y-1.5 bg-slate-800/50 p-2 rounded border border-slate-700">
                     <div class="flex items-center justify-between gap-2">
                         <span class="text-slate-300 font-bold">壁高さ(mm):</span>
-                        <input type="number" step="50" min="1500" max="4000" value="${curH}" onchange="updateSelectedWallHeightMm(parseInt(this.value))" class="w-24 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-bold mono-num">
+                        <input id="inpInspectorWallHeightMm" type="number" step="50" min="1500" max="4000" value="${curH}" onchange="updateSelectedWallHeightMm(parseInt(this.value, 10), true)" class="w-24 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-bold mono-num text-right">
                     </div>
-                    <div class="flex items-center gap-1 justify-end pt-0.5">
-                        <button type="button" onclick="updateSelectedWallHeightMm(2400)" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 ${curH===2400?'border border-amber-400 text-amber-300 font-bold':''}">2400</button>
-                        <button type="button" onclick="updateSelectedWallHeightMm(2450)" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 ${curH===2450?'border border-amber-400 text-amber-300 font-bold':''}">2450(標準)</button>
-                        <button type="button" onclick="updateSelectedWallHeightMm(2500)" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 ${curH===2500?'border border-amber-400 text-amber-300 font-bold':''}">2500</button>
-                        <button type="button" onclick="updateSelectedWallHeightMm(2700)" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 ${curH===2700?'border border-amber-400 text-amber-300 font-bold':''}">2700(高天井)</button>
+                    <div class="flex flex-wrap items-center gap-1 justify-end pt-0.5">
+                        <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(2400)" onclick="updateSelectedWallHeightMm(2400)" class="px-2 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-200 ${curH === 2400 ? 'border border-amber-400 text-amber-300 font-bold bg-amber-500/20' : 'border border-slate-700'}">2400</button>
+                        <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(2450)" onclick="updateSelectedWallHeightMm(2450)" class="px-2 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-200 ${curH === 2450 ? 'border border-amber-400 text-amber-300 font-bold bg-amber-500/20' : 'border border-slate-700'}">2450(標準)</button>
+                        <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(2500)" onclick="updateSelectedWallHeightMm(2500)" class="px-2 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-200 ${curH === 2500 ? 'border border-amber-400 text-amber-300 font-bold bg-amber-500/20' : 'border border-slate-700'}">2500</button>
+                        <button type="button" onpointerdown="event.preventDefault(); updateSelectedWallHeightMm(2700)" onclick="updateSelectedWallHeightMm(2700)" class="px-2 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-200 ${curH === 2700 ? 'border border-amber-400 text-amber-300 font-bold bg-amber-500/20' : 'border border-slate-700'}">2700(高天井)</button>
                     </div>
                 </div>
             `;
@@ -1060,9 +1261,9 @@ function toggleInspectorPosition() {
     const parent = panel.offsetParent || document.body;
     const parentRect = parent.getBoundingClientRect();
     const panelRect = panel.getBoundingClientRect();
-    
+
     const curLeft = inspectorCustomPos && inspectorCustomPos.isCustom ? inspectorCustomPos.left : (panel.offsetLeft || 162);
-    
+
     if (!isTop) {
         // Move to Top
         const targetTop = 16;
@@ -1141,12 +1342,9 @@ function initInspectorDraggable(panel) {
     if (!panel || panel.__draggableInited) return;
     panel.__draggableInited = true;
 
-    // input, select, textarea にフォーカスが入った際のキーボード回避
-    panel.addEventListener('focusin', (e) => {
-        if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) {
-            liftInspectorAboveKeyboard();
-        }
-    });
+    // ※focusin時の自動ジャンプ（liftInspectorAboveKeyboard）は、
+    // タップした瞬間に入力欄やプリセットボタンが指・ペン先から逃げて操作不能・フリーズ感を引き起こすため廃止。
+    // 移動は上部の「ドラッグで移動」バーまたは「上部へ／下部へ」ボタンで行う。
 
     const onPointerDown = (e) => {
         const handle = e.target.closest('#inspectorDragHandle');
@@ -1236,47 +1434,118 @@ function changeSelectedWallType(newWallType) {
     const obj = findSelectedObject();
     if (!obj || !state.selectedItem || state.selectedItem.kind !== 'wall') return;
     obj.wallType = newWallType;
+    const defH = (state.subWallHeights && state.subWallHeights[newWallType]) || null;
     // 壁種別を切り替えた際は、新しい種別の標準高さを必ず再初期化
-    if (newWallType === 'koshikabe') obj.heightMm = 1000;
-    else if (newWallType === 'tarekabe') obj.heightMm = 550;
-    else if (newWallType === 'wall') obj.heightMm = 2450;
-    else if (newWallType === 'agarikamachi') obj.heightMm = 180;
+    if (newWallType === 'koshikabe') obj.heightMm = defH || 1000;
+    else if (newWallType === 'tarekabe') obj.heightMm = defH || 550;
+    else if (newWallType === 'wall') obj.heightMm = defH || 2450;
+    else if (newWallType === 'agarikamachi') obj.heightMm = defH || 180;
+    const fl = state.floors[state.selectedItem.floor];
+    if (fl && typeof window.addWallWithOverwritePriority === 'function') {
+        const synced = window.addWallWithOverwritePriority(fl, obj);
+        if (synced && synced.id) {
+            state.selectedItem = { kind: 'wall', id: synced.id, floor: state.selectedItem.floor };
+        }
+    }
     saveHistorySnapshot();
-    if (typeof updateAllMetricsAnd3D === 'function') updateAllMetricsAnd3D();
-    request2DRedraw();
-    if (typeof rebuild3DScene === 'function') rebuild3DScene();
-    if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
-    showToast('壁種別を変更しました');
+    if (typeof renderSubToolbar === 'function') renderSubToolbar();
+    showToast('壁種別を変更しました（重なる旧壁は上書き整理しました）');
 }
 window.changeSelectedWallType = changeSelectedWallType;
 
-function updateSelectedWallHeightMm(heightMm) {
+function updateSelectedWallHeightMm(heightMm, fromInput) {
     const obj = findSelectedObject();
     if (!obj || !state.selectedItem || state.selectedItem.kind !== 'wall') return;
-    if (isNaN(heightMm) || heightMm <= 0) return;
-    obj.heightMm = heightMm;
-    saveHistorySnapshot();
-    if (typeof updateAllMetricsAnd3D === 'function') updateAllMetricsAnd3D();
-    request2DRedraw();
-    if (typeof rebuild3DScene === 'function') rebuild3DScene();
-    if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
-    showToast(`高さを${heightMm}mmに設定しました`);
+    const parsedH = Math.round(Number(heightMm));
+    if (isNaN(parsedH) || parsedH <= 0) return;
+    obj.heightMm = parsedH;
+    const wType = obj.wallType || 'wall';
+    if (!state.subWallHeights) {
+        state.subWallHeights = { wall: 2450, koshikabe: 1000, tarekabe: 550, agarikamachi: 180 };
+    }
+    state.subWallHeights[wType] = parsedH;
+
+    // 同一線上に古い二重壁が残っていた場合、選択中の壁を優先して古い重なり部分を削除
+    const fl = state.floors[state.selectedItem.floor];
+    if (fl && typeof window.addWallWithOverwritePriority === 'function') {
+        const synced = window.addWallWithOverwritePriority(fl, obj);
+        if (synced && synced.id) {
+            state.selectedItem = { kind: 'wall', id: synced.id, floor: state.selectedItem.floor };
+        }
+    }
+
+    // saveHistorySnapshot 内で updateAllMetricsAnd3D()（= rebuild3DScene + request2DRedraw）を実行
+    // input入力中の場合はフォーカス破壊を防ぐため innerHTML 全置換をスキップ可能にする
+    const activeEl = document.activeElement;
+    const isInputFocused = fromInput && activeEl && activeEl.tagName === 'INPUT' && activeEl.closest('#propertyInspector');
+    saveHistorySnapshot({ skipInspectorRender: !!isInputFocused });
+    if (typeof renderSubToolbar === 'function' && !(activeEl && activeEl.tagName === 'INPUT' && activeEl.closest('#subToolbarContent'))) {
+        renderSubToolbar();
+    }
+    showToast(`高さを${parsedH}mmに設定しました`);
 }
 window.updateSelectedWallHeightMm = updateSelectedWallHeightMm;
+
+function setSubWallDefaultHeightMm(heightMm, fromInput) {
+    const parsedH = Math.round(Number(heightMm));
+    if (isNaN(parsedH) || parsedH <= 0) return;
+    const wSub = state.subWallType || 'wall';
+    if (!state.subWallHeights) {
+        state.subWallHeights = { wall: 2450, koshikabe: 1000, tarekabe: 550, agarikamachi: 180 };
+    }
+    state.subWallHeights[wSub] = parsedH;
+
+    // 現在選択中の壁、または直前に描いた同じ種別の壁があれば即座にその高さも連動更新
+    let targetWall = null;
+    const selObj = (typeof findSelectedObject === 'function') ? findSelectedObject() : null;
+    if (selObj && state.selectedItem && state.selectedItem.kind === 'wall' && (selObj.wallType || 'wall') === wSub) {
+        targetWall = selObj;
+    } else if (state.lastDrawnWallId) {
+        const fl = state.floors[state.currentFloor];
+        const lastW = fl && Array.isArray(fl.walls) ? fl.walls.find(w => w.id === state.lastDrawnWallId) : null;
+        if (lastW && (lastW.wallType || 'wall') === wSub) {
+            targetWall = lastW;
+        }
+    }
+
+    if (targetWall) {
+        targetWall.heightMm = parsedH;
+        const fl = state.floors[state.currentFloor];
+        if (fl && typeof window.addWallWithOverwritePriority === 'function') {
+            window.addWallWithOverwritePriority(fl, targetWall);
+        }
+        saveHistorySnapshot({ skipInspectorRender: !!fromInput });
+    }
+
+    if (!fromInput && typeof renderSubToolbar === 'function') {
+        renderSubToolbar();
+    }
+    const labelMap = { koshikabe: '腰壁高さ', tarekabe: 'たれ壁下がり', wall: '壁高さ', agarikamachi: '上り框高さ' };
+    showToast(`${labelMap[wSub] || '高さ'}を ${parsedH}mm に設定しました`);
+}
+window.setSubWallDefaultHeightMm = setSubWallDefaultHeightMm;
 
 // --- Inspector Update Helpers ---
 function updateSelectedOpeningFit12(fitId) {
     const obj = findSelectedObject();
     if (!obj || state.selectedItem.kind !== 'opening') return;
     obj.doorFit = fitId;
+    obj.sashType = fitId;
     const spec = (window.SASH_TYPES_12 || []).find(s => s.id === fitId);
     if (spec) {
         obj.isWin = spec.isWinDefault;
         obj.category = spec.isWinDefault ? 'window' : 'door';
         obj.leafCount = spec.leaves;
     }
+    const fl = state.floors[state.currentFloor];
+    if (typeof window.applyEntranceOpeningAttributes === 'function') {
+        window.applyEntranceOpeningAttributes(obj, fl, false);
+    }
     saveHistorySnapshot();
-    showToast(`建具種類を「${spec ? spec.label : fitId}」に変更しました`);
+    request2DRedraw();
+    if (typeof rebuild3DScene === 'function') rebuild3DScene();
+    if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
+    showToast(`建具種類を「${obj.isGenkan ? obj.label : (spec ? spec.label : fitId)}」に変更しました`);
 }
 window.updateSelectedOpeningFit12 = updateSelectedOpeningFit12;
 
@@ -1286,6 +1555,9 @@ function flipSelectedFixture(axis) {
     if (axis === 'x') obj.flipX = !obj.flipX;
     else obj.flipY = !obj.flipY;
     saveHistorySnapshot();
+    request2DRedraw();
+    if (typeof rebuild3DScene === 'function') rebuild3DScene();
+    if (typeof renderPropertyInspector === 'function') renderPropertyInspector();
     showToast(`設備を${axis === 'x' ? '左右' : '上下'}反転しました`);
 }
 window.flipSelectedFixture = flipSelectedFixture;
@@ -1360,7 +1632,10 @@ function updateSelectedStairSpec(prop, val) {
         obj.isModular = true;
     };
 
-    if (prop === 'widthMm') {
+    if (prop === 'floorHeightMm') {
+        const fh = Math.max(2000, Math.min(4000, parseInt(val, 10) || 2630));
+        obj.floorHeightMm = fh;
+    } else if (prop === 'widthMm') {
         const wMm = parseInt(val, 10) || 910;
         obj.widthMm = wMm;
         if (obj.isModular && typeof window.syncStairModularBounds === 'function') {
@@ -1436,6 +1711,14 @@ function updateSelectedStairSpec(prop, val) {
         obj[prop] = !!val;
     } else {
         obj[prop] = val;
+    }
+    // G: 段数合計と蹴上寸法（階高÷段数）を常に自動同期
+    if (typeof window.getStairModularConfig === 'function') {
+        const syncedCfg = window.getStairModularConfig(obj);
+        if (syncedCfg && syncedCfg.totalSteps > 0) {
+            obj.steps = syncedCfg.totalSteps;
+            obj.riserMm = Math.round((obj.floorHeightMm || 2630) / syncedCfg.totalSteps);
+        }
     }
     if (prop !== 'no2DOutput' && prop !== 'no3DOutput') {
         if (obj.linkedFromStairId && typeof window.syncLinkedStairBackToSource === 'function') {
@@ -1540,6 +1823,9 @@ function setFloor(fl) {
     });
     updateAllMetricsAnd3D();
     renderPropertyInspector();
+    if (typeof window.notifyLiveShareStateChanged === 'function') {
+        window.notifyLiveShareStateChanged('floor');
+    }
     const flName = fl === 0 ? '地下' : `${fl}階`;
     showToast(`${flName} の作図画面に切り替えました`);
 }
@@ -1642,11 +1928,80 @@ function toggleGuidesLock() {
 }
 window.toggleGuidesLock = toggleGuidesLock;
 
-function toggleDiagonalWallMode() {
-    state.diagonalWallMode = !state.diagonalWallMode;
+function setRoomDrawShape(shape) {
+    state.roomDrawShape = (shape === 'polygon') ? 'polygon' : 'rect';
+    if (state.roomDrawShape !== 'polygon') {
+        state.roomPolyPoints = [];
+        state.roomPolyStepCounts = [];
+    }
     renderSubToolbar();
     request2DRedraw();
-    showToast(state.diagonalWallMode ? '📐 斜め壁モードON：自由な角度（45°スナップ対応）で壁を描画できます' : '┼ 直交壁モード：水平・垂直方向に自動スナップします');
+    showToast(state.roomDrawShape === 'polygon'
+        ? '⬠ 多角形モード：頂点を順番にタップ（⌒ 円弧(R)で曲線辺も可）し、始点タップまたは「✔ 確定」で作成します'
+        : '□ 矩形モード：ドラッグで長方形・正方形の部屋を作成します');
+}
+window.setRoomDrawShape = setRoomDrawShape;
+
+function setRoomPolyEdgeMode(mode) {
+    state.roomPolyEdgeMode = (mode === 'arc') ? 'arc' : 'line';
+    renderSubToolbar();
+    request2DRedraw();
+    showToast(state.roomPolyEdgeMode === 'arc'
+        ? '⌒ 円弧(R)辺モード：次の頂点までを1/4円R・半円・ゆるRの曲線でつなぎます'
+        : '／ 直線辺モード：次の頂点までを直線でつなぎます');
+}
+window.setRoomPolyEdgeMode = setRoomPolyEdgeMode;
+
+function setRoomPolyArcPreset(preset) {
+    state.roomPolyArcPreset = ['quarter', 'semi', 'gentle'].includes(preset) ? preset : 'quarter';
+    renderSubToolbar();
+    request2DRedraw();
+}
+window.setRoomPolyArcPreset = setRoomPolyArcPreset;
+
+function toggleRoomPolyArcFlip() {
+    state.roomPolyArcFlip = !state.roomPolyArcFlip;
+    renderSubToolbar();
+    request2DRedraw();
+}
+window.toggleRoomPolyArcFlip = toggleRoomPolyArcFlip;
+
+function setWallDrawShape(mode) {
+    const valid = ['ortho', 'diagonal', 'arc'].includes(mode) ? mode : 'ortho';
+    state.wallDrawShape = valid;
+    state.diagonalWallMode = (valid === 'diagonal');
+    renderSubToolbar();
+    request2DRedraw();
+    const msgs = {
+        ortho: '┼ 直交壁モード：水平・垂直方向に自動スナップします',
+        diagonal: '📐 斜め壁モード：45°や自由な角度の斜め壁を描画できます',
+        arc: '⌒ 円弧(R)壁モード：始点→終点をドラッグ（または2点タップ）で半円・1/4円Rなどの曲線壁を描画できます'
+    };
+    showToast(msgs[valid]);
+}
+window.setWallDrawShape = setWallDrawShape;
+
+function setWallArcPreset(preset) {
+    const valid = ['quarter', 'semi', 'gentle'].includes(preset) ? preset : 'quarter';
+    state.wallArcPreset = valid;
+    renderSubToolbar();
+    request2DRedraw();
+    const labels = { quarter: '1/4円（90°Rコーナー）', semi: '半円（180°アーチ）', gentle: 'ゆるやかR（60°）' };
+    showToast(`⌒ 円弧形状を「${labels[valid]}」に設定しました`);
+}
+window.setWallArcPreset = setWallArcPreset;
+
+function toggleWallArcFlip() {
+    state.wallArcFlip = !state.wallArcFlip;
+    renderSubToolbar();
+    request2DRedraw();
+    showToast(state.wallArcFlip ? '⇄ 円弧のふくらみ方向を反転しました' : '⇄ 円弧のふくらみ方向を標準に戻しました');
+}
+window.toggleWallArcFlip = toggleWallArcFlip;
+
+function toggleDiagonalWallMode() {
+    const next = (state.wallDrawShape === 'diagonal') ? 'ortho' : 'diagonal';
+    setWallDrawShape(next);
 }
 window.toggleDiagonalWallMode = toggleDiagonalWallMode;
 
@@ -1738,6 +2093,7 @@ function copySelectedOpeningForPaste() {
         leafCount: obj.leafCount || 1,
         leafWidthMm: obj.leafWidthMm || obj.widthMm || 800,
         flip: !!obj.flip,
+        flipX: !!obj.flipX,
         label: `${typeName} W${obj.widthMm}×H${obj.heightMm}(FL+${obj.sillMm || 0})`
     };
     state.activeTool = 'opening';
@@ -1813,6 +2169,9 @@ function setViewMode(mode) {
     const closePopupBtn = document.getElementById('btnClose3DPopup');
     if (closePopupBtn) closePopupBtn.classList.toggle('hidden', !(mode === '2d' && state.birdEyePopupOpen));
     if (typeof handleResize === 'function') handleResize();
+    if (typeof window.notifyLiveShareStateChanged === 'function') {
+        window.notifyLiveShareStateChanged('viewMode');
+    }
 }
 window.setViewMode = setViewMode;
 
@@ -2377,3 +2736,54 @@ function savePhotoSketchImage(downloadFile = true) {
     showToast('💾 ペン書き込み済みの3D/図面画像を保存しました');
 }
 window.savePhotoSketchImage = savePhotoSketchImage;
+
+// =========================================================================
+// 左パネル（aside）の1タップ即時反応（iPad Apple Pencil / 指タッチの2回タップ問題根治）
+// =========================================================================
+(function initFastLeftPaletteTap() {
+    let lastFastTapBtn = null;
+    let lastFastTapTime = 0;
+
+    function attachFastTapToAside() {
+        const asideEl = document.querySelector('aside');
+        if (!asideEl || asideEl.__fastTapInited) return;
+        asideEl.__fastTapInited = true;
+
+        asideEl.addEventListener('pointerdown', (e) => {
+            if (e.button !== undefined && e.button !== 0) return;
+            const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+            if (!btn || !asideEl.contains(btn) || btn.disabled) return;
+
+            // 現在フォーカス中のinput等があれば先にblurして1回目のタップがblurに吸われるのを防ぐ
+            const activeEl = document.activeElement;
+            if (activeEl && activeEl !== btn && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'SELECT' || activeEl.tagName === 'TEXTAREA')) {
+                try { activeEl.blur(); } catch (_) { }
+            }
+
+            lastFastTapBtn = btn;
+            lastFastTapTime = Date.now();
+
+            // pointerdown時点で即座にボタンのonclickを発火（ペン先や指の微小ブレでclickがキャンセルされても1タップで確実に選択）
+            btn.click();
+        }, { passive: true });
+
+        // pointerdown内のbtn.click()（isTrusted===false）の直後にブラウザが発火するネイティブclick（isTrusted===true）の二重実行を防止
+        asideEl.addEventListener('click', (e) => {
+            if (!e.isTrusted) return;
+            const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+            if (btn && btn === lastFastTapBtn && (Date.now() - lastFastTapTime) < 550) {
+                e.stopImmediatePropagation();
+                e.stopPropagation();
+                e.preventDefault();
+            }
+        }, true);
+    }
+
+    if (typeof document !== 'undefined') {
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', attachFastTapToAside);
+        } else {
+            attachFastTapToAside();
+        }
+    }
+})();

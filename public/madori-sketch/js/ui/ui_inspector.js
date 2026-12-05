@@ -567,6 +567,7 @@ function renderPropertyInspector() {
 
     if (kind === 'guide') {
         const posMm = Math.round(obj.pos * pitch);
+        const halfPitch = Math.round(pitch / 2);
         panel.innerHTML = `
             <div class="flex items-center justify-between border-b border-slate-700 pb-2 mb-2.5">
                 <span class="text-xs font-bold text-amber-300">📏 補助線（${obj.axis === 'h' ? '水平 Y軸' : '垂直 X軸'}: ${posMm}mm）</span>
@@ -578,7 +579,7 @@ function renderPropertyInspector() {
             <div class="space-y-2 text-xs">
                 <div class="text-slate-300">この補助線を基準に、数値指定（±mm）で平行な補助線を追加できます：</div>
                 <div class="flex items-center gap-1.5">
-                    <input type="number" id="guideOffsetInput" step="455" value="910" class="flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-bold mono-num">
+                    <input type="number" id="guideOffsetInput" step="${halfPitch}" value="${pitch}" class="flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-bold mono-num">
                     <span class="text-slate-400">mm</span>
                     <button onclick="addOffsetGuideFromSelected(1)" class="px-2.5 py-1 rounded bg-sky-600 text-white font-bold">＋追加</button>
                     <button onclick="addOffsetGuideFromSelected(-1)" class="px-2.5 py-1 rounded bg-sky-700 text-white font-bold">－追加</button>
@@ -1174,15 +1175,15 @@ function renderPropertyInspector() {
                 <div class="p-2 rounded-lg bg-slate-900/90 border border-slate-700/80 space-y-1.5">
                     <div class="text-[10px] font-bold text-amber-300">↔ 壁の平行移動（接続壁・窓も自動追随 / 矢印キー対応）</div>
                     <div class="grid grid-cols-4 gap-1">
-                        <button type="button" onclick="nudgeSelectedWallByMm(-910)" class="py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-bold text-sky-300">-910</button>
-                        <button type="button" onclick="nudgeSelectedWallByMm(-455)" class="py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-bold text-sky-200">-455</button>
-                        <button type="button" onclick="nudgeSelectedWallByMm(455)" class="py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-bold text-amber-200">+455</button>
-                        <button type="button" onclick="nudgeSelectedWallByMm(910)" class="py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-bold text-amber-300">+910</button>
+                        <button type="button" onclick="nudgeSelectedWallByMm(-${pitch})" class="py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-bold text-sky-300">-${pitch}</button>
+                        <button type="button" onclick="nudgeSelectedWallByMm(-${Math.round(pitch / 2)})" class="py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-bold text-sky-200">-${Math.round(pitch / 2)}</button>
+                        <button type="button" onclick="nudgeSelectedWallByMm(${Math.round(pitch / 2)})" class="py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-bold text-amber-200">+${Math.round(pitch / 2)}</button>
+                        <button type="button" onclick="nudgeSelectedWallByMm(${pitch})" class="py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-bold text-amber-300">+${pitch}</button>
                     </div>
                     <div class="flex items-center gap-1 pt-0.5">
-                        <input type="number" id="inpWallOffsetMm" step="10" value="455" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white font-bold mono-num" placeholder="移動量mm">
-                        <button type="button" onclick="nudgeSelectedWallByMm(-Math.abs(parseInt(document.getElementById('inpWallOffsetMm')?.value||455)))" class="px-2 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white font-bold text-[10px]">${isHoriz ? '↑上へ' : '←左へ'}</button>
-                        <button type="button" onclick="nudgeSelectedWallByMm(Math.abs(parseInt(document.getElementById('inpWallOffsetMm')?.value||455)))" class="px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 text-slate-950 font-extrabold text-[10px]">${isHoriz ? '↓下へ' : '→右へ'}</button>
+                        <input type="number" id="inpWallOffsetMm" step="10" value="${Math.round(pitch / 2)}" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white font-bold mono-num" placeholder="移動量mm">
+                        <button type="button" onclick="nudgeSelectedWallByMm(-Math.abs(parseInt(document.getElementById('inpWallOffsetMm')?.value||${Math.round(pitch / 2)})))" class="px-2 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white font-bold text-[10px]">${isHoriz ? '↑上へ' : '←左へ'}</button>
+                        <button type="button" onclick="nudgeSelectedWallByMm(Math.abs(parseInt(document.getElementById('inpWallOffsetMm')?.value||${Math.round(pitch / 2)})))" class="px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 text-slate-950 font-extrabold text-[10px]">${isHoriz ? '↓下へ' : '→右へ'}</button>
                     </div>
                     <div class="text-[9px] text-slate-400">${dirHint}（キャンバス上で壁をドラッグしても移動できます）</div>
                 </div>
@@ -1858,33 +1859,58 @@ function toggleOnionSkin() {
 }
 window.toggleOnionSkin = toggleOnionSkin;
 
+function formatSnapUnitMm(pitch, div) {
+    const val = (pitch || 910) / (div || 2);
+    return Number.isInteger(val) ? String(val) : val.toFixed(1).replace(/\.0$/, '');
+}
+
+function syncGridStatusDisplay() {
+    const pitch = state.modulePitch || 910;
+    const div = state.gridDivisions || 2;
+    const stepStr = formatSnapUnitMm(pitch, div);
+    const stTxt = document.getElementById('pointerStatusText');
+    if (stTxt) stTxt.textContent = `${div}分割グリッド (${stepStr}mm)`;
+}
+
 function setModulePitch(mm) {
-    state.modulePitch = mm;
+    const parsed = Math.round(Number(mm));
+    const validMm = (Number.isFinite(parsed) && parsed >= 100 && parsed <= 5000) ? parsed : 910;
+    state.modulePitch = validMm;
+
+    const inp = document.getElementById('inputModulePitch');
+    if (inp) inp.value = validMm;
     const b910 = document.getElementById('btnMod910');
     const b1000 = document.getElementById('btnMod1000');
-    if (b910) b910.className = mm === 910 ? 'px-2 py-1 rounded bg-amber-500 text-slate-950 font-black text-xs' : 'px-2 py-1 rounded text-slate-300 hover:text-white text-xs';
-    if (b1000) b1000.className = mm === 1000 ? 'px-2 py-1 rounded bg-amber-500 text-slate-950 font-black text-xs' : 'px-2 py-1 rounded text-slate-300 hover:text-white text-xs';
+    if (b910) b910.className = validMm === 910 ? 'px-2 py-1 rounded bg-amber-500 text-slate-950 font-black text-xs' : 'px-2 py-1 rounded text-slate-300 hover:text-white text-xs';
+    if (b1000) b1000.className = validMm === 1000 ? 'px-2 py-1 rounded bg-amber-500 text-slate-950 font-black text-xs' : 'px-2 py-1 rounded text-slate-300 hover:text-white text-xs';
     const pb = document.getElementById('pitchBadge');
-    if (pb) pb.textContent = `P=${mm}`;
+    if (pb) pb.textContent = `P=${validMm}`;
+
+    updateSnapSelectLabels();
+    syncGridStatusDisplay();
     updateAllMetricsAnd3D();
     renderPropertyInspector();
-    showToast(`建築モジュールを 1P = ${mm}mm に変更しました`);
+    const stepStr = formatSnapUnitMm(validMm, state.gridDivisions || 2);
+    showToast(`グリッドを 1マス=${validMm}mm（${state.gridDivisions || 2}分割: ${stepStr}mm）に変更しました`);
 }
 window.setModulePitch = setModulePitch;
 
 function updateSnapSelectLabels() {
-    [1, 2, 3, 4, 5, 6].forEach(d => {
+    const pitch = state.modulePitch || 910;
+    [2, 3, 4, 5, 6].forEach(d => {
         const btn = document.getElementById('btnGridDiv' + d) || document.getElementById('btnGridDiv_' + d);
         if (btn) {
-            btn.title = `${d}分割 (スナップ単位: ${(state.modulePitch / d).toFixed(1)}mm)`;
+            btn.title = `${d}分割 (スナップ単位: ${formatSnapUnitMm(pitch, d)}mm)`;
         }
     });
 }
 window.updateSnapSelectLabels = updateSnapSelectLabels;
 
 function setGridDivision(divVal) {
-    state.gridDivisions = parseInt(divVal, 10) || 2;
-    [1, 2, 3, 4, 5, 6].forEach(d => {
+    const parsed = parseInt(divVal, 10);
+    const validDiv = Number.isFinite(parsed) ? Math.max(2, Math.min(6, parsed)) : 2;
+    state.gridDivisions = validDiv;
+    [2, 3, 4, 5, 6].forEach(d => {
         const btn = document.getElementById('btnGridDiv' + d) || document.getElementById('btnGridDiv_' + d);
         if (btn) {
             if (d === state.gridDivisions) {
@@ -1894,11 +1920,11 @@ function setGridDivision(divVal) {
             }
         }
     });
-    const mm = (state.modulePitch / state.gridDivisions).toFixed(0);
-    const stTxt = document.getElementById('pointerStatusText');
-    if (stTxt) stTxt.textContent = `${state.gridDivisions}分割グリッド (${mm}mm)`;
+    updateSnapSelectLabels();
+    syncGridStatusDisplay();
     request2DRedraw();
-    showToast(`グリッド分割数を「${state.gridDivisions}」（約${mm}mm単位）に変更しました`);
+    const stepStr = formatSnapUnitMm(state.modulePitch || 910, state.gridDivisions);
+    showToast(`グリッド分割数を「${state.gridDivisions}」（${stepStr}mm単位）に変更しました`);
 }
 window.setGridDivision = setGridDivision;
 

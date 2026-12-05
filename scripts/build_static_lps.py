@@ -327,7 +327,7 @@ def get_common_layout(title, description, canonical_url, og_image, breadcrumbs, 
       </p>
       <div style="display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; margin-top: 1.5rem;">
         <a href="/schedule/" class="lp-cta-btn" style="background: linear-gradient(135deg, #0284c7, #38bdf8); font-weight: 800;">📅 家づくりスケジュール進捗シート ➜</a>
-        <a href="/plans/index.html" class="lp-cta-btn" style="background: linear-gradient(135deg, #0284c7, #38bdf8); font-weight: 800;">📐 703プラン選別・実例検索 ➜</a>
+        <a href="/plans/" class="lp-cta-btn" style="background: linear-gradient(135deg, #0284c7, #38bdf8); font-weight: 800;">📐 703プラン選別・実例検索 ➜</a>
         <a href="/madori-consultation/" class="lp-cta-btn" style="background: linear-gradient(135deg, #7c3aed, #8b5cf6); color: #fff; font-weight: 800;">💬 夫婦の家づくりカルテ ➜</a>
         <a href="/knowledge/thermal/" class="lp-cta-btn" style="background: linear-gradient(135deg, #059669, #10b981); font-weight: 800;">🌡️ 24h温熱換気AI相談 ➜</a>
       </div>
@@ -376,7 +376,7 @@ def generate_about_page():
       <span class="lp-hero-tag">🛡️ 信用を、目に見える資産へ（CredLayer）</span>
       <h1 class="lp-h1">会社概要・信用の証明｜株式会社住ま居る</h1>
       <p class="lp-lead">
-        埼玉県鶴ヶ島ICから車で片道1時間圏内限定。創業30年・累計800棟の実績。<br>
+        埼玉県鶴ヶ島ICから車で片道1時間圏内限定。創業32年・累計800棟の実績。<br>
         「安く建てます」の価格競争を超えて、設計・施工・不動産・相続・開発手続きまで一貫対応する地域工務店の責任と信用証明。
       </p>
 
@@ -386,7 +386,7 @@ def generate_about_page():
       <table class="lp-table">
         <tr><th>会社名</th><td>株式会社住ま居る（Sumairu）</td></tr>
         <tr><th>所在地</th><td>埼玉県鶴ヶ島市町屋176番地5</td></tr>
-        <tr><th>設立 / 実績</th><td>創業30年（1994年設立） ｜ <strong>累計 800 棟以上</strong></td></tr>
+        <tr><th>設立 / 実績</th><td>創業32年（1994年設立） ｜ <strong>累計 800 棟以上</strong></td></tr>
         <tr><th>事業内容</th><td>注文住宅の設計・施工・監理、リフォーム・断熱改修、不動産・相続相談、農地法・都市計画法等の開発手続き</td></tr>
         <tr><th>建設業許可</th><td><strong>埼玉県知事許可（般－8）第60650号</strong></td></tr>
         <tr><th>設計事務所登録</th><td><strong>二級建築設計事務所 埼玉県知事（5）第10278号</strong></td></tr>
@@ -461,8 +461,8 @@ def generate_about_page():
     """
 
     html = get_common_layout(
-        title="会社概要・信用の証明（CredLayer）| 株式会社住ま居る【鶴ヶ島・川越】創業30年800棟",
-        description="埼玉県鶴ヶ島ICから車で1時間圏内限定。創業30年・累計800棟の実績。公的許認可番号、HEAT20 G2/G3・C値0.3・全棟許容応力度計算耐震等級3の信用証明データ一覧。",
+        title="会社概要・信用の証明（CredLayer）| 株式会社住ま居る【鶴ヶ島・川越】創業32年800棟",
+        description="さいたま・川越・坂戸・鶴ヶ島・東松山・日高・狭山・入間・飯能・毛呂山・鳩山・越生を中心に埼玉県内全域対応。創業32年・累計800棟の実績。公的許認可番号、HEAT20 G2/G3・全棟実測C値0.2〜0.6（1.0未満保証）・全棟許容応力度計算耐震等級3の信用証明データ一覧。",
         canonical_url="https://t-smile.co.jp/about/",
         og_image="https://t-smile.co.jp/images/hero_kaguya_house.jpg",
         breadcrumbs=[("🏠 ホーム", "/"), ("🛡️ 会社概要・信用の証明", "")],
@@ -553,7 +553,7 @@ def generate_evidence_page():
     out_file = os.path.join(out_dir, 'index.html')
 
     content = """
-      <span class="lp-hero-tag">📊 光熱費・実測データ実証録 ｜ 創業30年800棟の物理的確証</span>
+      <span class="lp-hero-tag">📊 光熱費・実測データ実証録 ｜ 創業32年800棟の物理的確証</span>
       <h1 class="lp-h1">営業トークではなく、数字と物理データで語る</h1>
       <p class="lp-lead">
         「高気密高断熱だから暖かい・光熱費が安い」という宣伝文句は、誰でも言えます。<br>
@@ -1684,7 +1684,7 @@ def generate_madori_consultation_page():
                 "name": "家づくりカルテを作成すると、しつこい営業電話や訪問はありますか？",
                 "acceptedAnswer": {
                     "@type": "Answer",
-                    "text": "一切ありません。住ま居るには営業専属マンがおらず、創業30年間一度も訪問販売や売り込み電話を行っておりません。カルテはお客様ご家族の話し合いツールとして自由にご活用いただけます。"
+                    "text": "一切ありません。住ま居るには営業専属マンがおらず、創業32年間一度も訪問販売や売り込み電話を行っておりません。カルテはお客様ご家族の話し合いツールとして自由にご活用いただけます。"
                 }
             }
         ]
@@ -2046,7 +2046,7 @@ def generate_madori_consultation_page():
               <li><strong>所要時間はわずか3分:</strong> 面倒な文字入力はなく、直感タップで選ぶだけ。</li>
               <li><strong>会員登録・個人情報の入力不要:</strong> 電話番号や名前の入力は一切ありません。誰にも邪魔されず、夫婦だけで何度でも試せます。</li>
               <li><strong>LINEでワンタップ共有:</strong> どちらかが回答後、「LINEで招待」を押すだけで、相手のスマホへ安全に引き継がれます。</li>
-              <li><strong>しつこい営業電話は完全ゼロ:</strong> 売り込みの電話や訪問は創業30年一度も行っていません。</li>
+              <li><strong>しつこい営業電話は完全ゼロ:</strong> 売り込みの電話や訪問は創業32年一度も行っていません。</li>
             </ul>
           </div>
         </div>
@@ -2155,7 +2155,7 @@ def generate_madori_consultation_page():
         <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 1.4rem; margin-bottom: 1rem;">
           <h3 style="margin-top: 0; font-size: 1.05rem; color: #0f172a;">Q. 家づくりカルテを作ったら、しつこい営業電話や訪問はありますか？</h3>
           <p style="font-size: 0.92rem; color: #475569; margin-bottom: 0; line-height: 1.75;">
-            A. 一切ありません。株式会社住ま居るには営業専属マンがおらず、創業30年間、訪問販売や押し売り営業は一度も行っておりません。カルテはお客様ご家族の話し合いツールとして、いつでも何度でも自由にお使いいただけます。
+            A. 一切ありません。株式会社住ま居るには営業専属マンがおらず、創業32年間、訪問販売や押し売り営業は一度も行っておりません。カルテはお客様ご家族の話し合いツールとして、いつでも何度でも自由にお使いいただけます。
           </p>
         </div>
 
@@ -3645,7 +3645,7 @@ def generate_catalog_page():
         <div style="font-weight: 900; font-size: 1.05rem; color: #0f172a; margin-bottom: 0.2rem;">株式会社住ま居る</div>
         <div style="font-size: 0.76rem; color: #64748b; line-height: 1.6;">
           本社: 〒350-2224 埼玉県鶴ヶ島市町屋176番地5 ｜ モデルハウス: 埼玉県入間郡毛呂山町（本社より車で約10分・完全予約制） ｜ TEL: 049-271-2350<br>
-          埼玉県知事許可（般－8）第60650号 ｜ 二級建築設計事務所 埼玉県知事（5）第10278号 ｜ 創業30年・累計800棟超
+          埼玉県知事許可（般－8）第60650号 ｜ 二級建築設計事務所 埼玉県知事（5）第10278号 ｜ 創業32年・累計800棟超
         </div>
       </div>
     </article>

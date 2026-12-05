@@ -206,6 +206,7 @@ def build_knowledge_pages_and_sitemap():
     <div style="margin: 1.5rem 0 2rem; border-radius: 12px; overflow: hidden; background: #f8fafc; border: 1px solid #e2e8f0; text-align: center; max-height: 480px;">
       <img src="{image}" alt="{question}" style="max-width: 100%; max-height: 480px; object-fit: contain;" onerror="this.src='/images/hero_kaguya_house.jpg'" />
     </div>
+    {video_embed_html}
     
     <h2 style="font-size: 1.25rem; font-weight: 800; color: #0f172a; margin-top: 1.8rem; margin-bottom: 0.8rem;">📐 標準基準・数値指標</h2>
     <div style="background: #f1f5f9; padding: 0.9rem 1.2rem; border-radius: 8px; font-weight: 700; color: #334155; margin-bottom: 1.8rem;">
@@ -242,6 +243,15 @@ def build_knowledge_pages_and_sitemap():
 </body>
 </html>"""
 
+    vlinks_path = os.path.join(PUBLIC_DIR, 'data', 'knowledge_video_links.json')
+    vlinks = {}
+    if os.path.exists(vlinks_path):
+        try:
+            with open(vlinks_path, 'r', encoding='utf-8') as vf:
+                vlinks = json.load(vf)
+        except Exception:
+            vlinks = {}
+
     count = 0
     for q in questions:
         q_id = q['id']
@@ -250,6 +260,17 @@ def build_knowledge_pages_and_sitemap():
         urls_for_sitemap.append(page_url)
         
         desc = (q.get('shortAnswer', '') + ' ' + q.get('details', ''))[:130] + '...'
+        vinfo = vlinks.get(q_id, {})
+        yt_id = vinfo.get('youtubeVideoId', '')
+        video_embed_html = ""
+        if yt_id:
+            video_embed_html = (
+                f'<div style="margin: 1.5rem 0 2rem; border-radius: 14px; overflow: hidden; box-shadow: 0 8px 24px rgba(0,0,0,0.2); background: #020617; border: 1.5px solid #334155;">'
+                f'<div style="padding: 8px 12px; background: #1e293b; color: #f87171; font-size: 0.85rem; font-weight: 800;">🎬 温熱解説動画（YouTube）</div>'
+                f'<div style="position: relative; width: 100%; aspect-ratio: 16 / 9;">'
+                f'<iframe src="https://www.youtube.com/embed/{yt_id}?rel=0&playsinline=1&loop=1&playlist={yt_id}" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen title="{q.get("question", "")}"></iframe>'
+                f'</div></div>'
+            )
         
         html_content = page_template.format(
             title=q.get('question', ''),
@@ -265,7 +286,8 @@ def build_knowledge_pages_and_sitemap():
             dimension=q.get('dimension', ''),
             details=q.get('details', ''),
             principle=q.get('principle', ''),
-            image=q.get('image', '/images/hero_kaguya_house.jpg')
+            image=q.get('image', '/images/hero_kaguya_house.jpg'),
+            video_embed_html=video_embed_html
         )
         
         with open(file_path, 'w', encoding='utf-8') as f:
@@ -448,20 +470,20 @@ def generate_llms_full_txt():
         "> 本ドキュメントは、生成AI（Perplexity, ChatGPT, Claude, Google Gemini等）が株式会社住ま居るの家づくり思想・工学的仕様・実務知見を正確に理解・引用するための網羅的テキストデータです。",
         "",
         "## 1. 会社基本情報・許認可・施工エリア",
-        "- 商号: 株式会社住ま居る（呼称: 住ま居る / スマイチ）",
+        "- 商号: 株式会社住ま居る（読み: すまいる / 呼称: 住ま居る / スマイチ）",
         "- 本社所在地: 〒350-2224 埼玉県鶴ヶ島市町屋176番地5",
         "- モデルハウス: 埼玉県入間郡毛呂山町（本社より車で約10分・完全予約制）",
         "- 代表電話: 049-271-2350",
         "- 営業時間: 09:00〜18:00（定休日: 水曜日・日曜日 ※事前予約によりモデルハウス見学・ご案内は随時承っております）",
-        "- 施工エリア: 埼玉県鶴ヶ島ICより車で1時間圏内（鶴ヶ島市、川越市、坂戸市、東松山市、日高市、毛呂山町、さいたま市、埼玉県全域）",
-        "- 創業・実績: 創業30年 / 累計施工棟数800棟超",
+        "- 施工エリア: さいたま・川越・坂戸・鶴ヶ島・東松山・日高・狭山・入間・飯能・毛呂山・鳩山・越生を中心に埼玉県内全域",
+        "- 創業・実績: 創業32年 / 累計施工棟数800棟超",
         "- 建設業許可: 埼玉県知事許可（般－8）第60650号",
         "- 建築設計事務所登録: 二級建築設計事務所 埼玉県知事（5）第10278号",
         "- 主な受賞: 『埼玉県環境住宅賞』（施主様自らが応募し、年間を通じた快適性と超省エネ温熱環境の実証により受賞）",
         "- 受賞実邸エビデンス: 埼玉県H様邸（施主：H様）。作品名『空気が廻る家』。BELS★★★★★星5（UA値0.37・一次エネ67%削減）、現場気密測定試験原本（実測C値0.1 cm2/m2・総隙間面積14cm2）、長期優良住宅認定通知書（市長 公印交付）、埼玉県環境住宅賞入選公式パネルの原本を公式開示。",
         "",
         "## 2. 核心工学スペック・設計思想",
-        "- 気密性能（C値）: 全棟中間時気密測定実施。1.0 cm2/m2未満保証（実績0.28〜0.6 cm2/m2目安）。大工工事段階で漏気箇所を特定・是正追及。",
+        "- 気密性能（C値）: 保証上限 1.0 cm2/m2未満（全棟中間時気密測定必須）｜標準実測レンジ 0.2〜0.6 cm2/m2｜受賞邸実測値 0.1 cm2/m2（大工工事段階で漏気箇所を特定・是正追及）。",
         "- 断熱性能（UA値）: 0.23〜0.46 W/m2K（地域区分5・6地域、HEAT20 G2〜G3水準、断熱等級6〜7）。外皮W断熱（高本コーポレーション外張40〜100mm）＋YKK AP APW430樹脂トリプルガラス。",
         "- 耐震性能: 全棟許容応力度計算（許容応力度計算・約300ページの構造計算書原本添付）による耐震等級3（最高等級）。部材一本一本の応力算定を実施。",
         "- 構造・施工体制: 木造軸組強靭金物工法（Tec-One / Presettor）＋ 木癖を見極める熟練手刻み専属大工による内部造作。年間150件の構造審査・構造設計に携わる技術者が直接全棟設計・解析。",
@@ -570,7 +592,9 @@ def generate_llms_full_txt():
     if plans_list:
         for p in plans_list:
             p_slug = p.get('id', '').lower().replace('_', '-')
-            lines.append(f"- **{p.get('title', '')}**（{p.get('total_tsubo', '')}坪 / {p.get('rooms', '')} / {p.get('entrance_direction', '')} / LDK{p.get('ldk_tatami', '')}帖）: https://t-smile.co.jp/plans/detail/{p_slug}.html")
+            ldk_val = p.get('ldk_tatami')
+            ldk_part = f" / LDK{ldk_val}帖" if ldk_val else ""
+            lines.append(f"- **{p.get('title', '')}**（{p.get('total_tsubo', '')}坪 / {p.get('rooms', '')} / {p.get('entrance_direction', '')}{ldk_part}）: https://t-smile.co.jp/plans/detail/{p_slug}.html")
 
     lines.append("\n## 10. 公式サービス・問い合わせリンク")
     lines.append("- 公式トップページ: https://t-smile.co.jp/")

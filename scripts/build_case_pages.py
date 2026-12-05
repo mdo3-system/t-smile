@@ -22,7 +22,7 @@ if sys.platform == 'win32':
     except Exception:
         pass
 
-ROOT_DIR = Path(r"e:\Dropbox\■住ま居る\■住ま居る共有\ﾒﾀﾊﾞｰｽ展示場\Antigravity")
+ROOT_DIR = Path(__file__).resolve().parent.parent
 PUBLIC_DIR = ROOT_DIR / "public"
 CASES_DIR = PUBLIC_DIR / "cases"
 IMG_CASES_DIR = PUBLIC_DIR / "images" / "cases"
@@ -290,7 +290,7 @@ def build_case_detail_page(case_data, photo_list, all_cases_summary=None):
           住ま居るの「703プラン集」では、平屋・2階建て・二世帯・ビルトインガレージなど、全プランの本体価格目安（坪単価約60万〜70万円台）と月々ローン返済額シミュレーション、3D立体パースを無料公開しています。
         </p>
       </div>
-      <a href="/plans/index.html" style="background: linear-gradient(135deg, #0284c7, #0369a1); color: #ffffff; font-weight: 900; font-size: 1rem; padding: 13px 26px; border-radius: 8px; text-decoration: none; box-shadow: 0 4px 15px rgba(2,132,199,0.35); white-space: nowrap;">
+      <a href="/plans/" style="background: linear-gradient(135deg, #0284c7, #0369a1); color: #ffffff; font-weight: 900; font-size: 1rem; padding: 13px 26px; border-radius: 8px; text-decoration: none; box-shadow: 0 4px 15px rgba(2,132,199,0.35); white-space: nowrap;">
         703プラン集（価格公開）を見る ➜
       </a>
     </div>
